@@ -131,7 +131,7 @@ try { python -m pytest tools/kannimy-crawler/tests -v } finally { $env:PYTHONPAT
 - **Ngôn ngữ nguồn v1:** hỗ trợ `JPN`, `CHS`, `CHT`, `ENG`, `KOR` → `VIN`; hiện mới live-test GPU trên `ENG` và `KOR` (`JPN`/`CHS`/`CHT` mới có unit test).
 - **`manga-downloader`:** chưa trả `cover_url`/`authors` trong `list --json` (hoàn tất với `warnings`); `comix.li` có thể mở cửa sổ Chrome để vượt bước kiểm tra của site.
 - **Chi phí Modal:** `estimated_cost_usd` trong báo cáo trả `null` khi `[billing].gpu_rate_usd_per_s` chưa được đặt trong [configs/modal.toml](./configs/modal.toml).
-- **Quản lý phiên bản:** thư mục gốc hiện không có `.git`; nên sao lưu trước các thay đổi lớn. Xem backlog chi tiết tại [docs/roadmap.md](./docs/roadmap.md).
+- **Backlog & cải tiến tiếp theo:** xem chi tiết tại [docs/roadmap.md](./docs/roadmap.md).
 
 ## Tài liệu & Giấy phép
 

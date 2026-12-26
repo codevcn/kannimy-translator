@@ -49,4 +49,3 @@ python -m pytest tools/kannimy-crawler/tests -v
 
 - Ngôn ngữ nguồn v1: `JPN`, `CHS`, `CHT`, `ENG`, `KOR` → `VIN`; hiện mới live-test GPU trên `ENG` và `KOR` (`JPN`/`CHS`/`CHT` mới có unit test).
 - `manga-downloader` không trả `cover_url`/`authors` trong `list --json` (hoàn tất với `warnings`); `comix.li` có thể mở cửa sổ Chrome để vượt bước kiểm tra của site.
-- Repo hiện không có `.git` ở thư mục root; lưu ý dùng bản sao/backup cẩn thận trước thay đổi lớn.
