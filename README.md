@@ -1,5 +1,5 @@
 <p align="center">
-  <img alt="kannimy-translator logo" src="./assets/branding/logo-light.png" width="160" height="160" />
+  <img alt="kannimy-translator logo" src="./assets/branding/logo-circle.png" width="160" height="160" />
 </p>
 
 # kannimy-translator
