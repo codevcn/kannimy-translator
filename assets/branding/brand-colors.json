@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "colorSpace": "srgb",
+  "colors": [
+    {
+      "name": "color-01",
+      "hex": "#010000",
+      "rgb": [
+        1,
+        0,
+        0
+      ],
+      "coverage": 0.6461
+    },
+    {
+      "name": "color-02",
+      "hex": "#FB7107",
+      "rgb": [
+        251,
+        113,
+        7
+      ],
+      "coverage": 0.1441
+    },
+    {
+      "name": "color-03",
+      "hex": "#832301",
+      "rgb": [
+        131,
+        35,
+        1
+      ],
+      "coverage": 0.0476
+    },
+    {
+      "name": "color-04",
+      "hex": "#330B01",
+      "rgb": [
+        51,
+        11,
+        1
+      ],
+      "coverage": 0.0376
+    },
+    {
+      "name": "color-05",
+      "hex": "#5C1501",
+      "rgb": [
+        92,
+        21,
+        1
+      ],
+      "coverage": 0.0355
+    },
+    {
+      "name": "color-06",
+      "hex": "#FDFFFE",
+      "rgb": [
+        253,
+        255,
+        254
+      ],
+      "coverage": 0.0199
+    },
+    {
+      "name": "color-07",
+      "hex": "#AB3602",
+      "rgb": [
+        171,
+        54,
+        2
+      ],
+      "coverage": 0.0154
+    },
+    {
+      "name": "color-08",
+      "hex": "#7BF5B3",
+      "rgb": [
+        123,
+        245,
+        179
+      ],
+      "coverage": 0.0093
+    }
+  ],
+  "surfaces": {
+    "lightBackground": "#FFFFFF",
+    "darkBackground": "#0C0C0B"
+  }
+}

@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/branding/logo-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/branding/logo-light.png" />
+    <img alt="kannimy-translator logo" src="./assets/branding/logo-light.png" width="160" height="160" />
+  </picture>
+</p>
+
 # kannimy-translator
 
 Hệ thống cào và dịch truyện tranh sang **tiếng Việt (`VIN`)** chạy local trên Windows CPU-only (render, handoff và kiểm định chạy thuần CPU; bước Detection, OCR và LaMa inpainting chạy trên GPU cloud tùy chọn).
@@ -101,6 +109,7 @@ kannimy-translator/
 ├── tools/kannimy-crawler/   # Crawler đa nguồn độc lập (zero import kannimy.*/kannan.*)
 ├── workers/                 # Entrypoint GPU cloud (modal_worker.py, kaggle_worker.py)
 ├── assets/
+│   ├── branding/            # Logo chính thức (Concept G), biến thể light/dark, SVG, OG & tokens
 │   ├── fonts/               # Be Vietnam Pro (SIL OFL 1.1) & registry.json
 │   └── vi_pack/             # Quy tắc & tri thức dịch tiếng Việt (MIT)
 ├── configs/                 # default.toml, modal.toml, kaggle.toml, models.lock.json
