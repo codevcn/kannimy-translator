@@ -1,9 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/branding/logo-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="./assets/branding/logo-light.png" />
-    <img alt="kannimy-translator logo" src="./assets/branding/logo-light.png" width="160" height="160" />
-  </picture>
+  <img alt="kannimy-translator logo" src="./assets/branding/logo-light.png" width="160" height="160" />
 </p>
 
 # kannimy-translator
