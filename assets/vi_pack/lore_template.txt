@@ -1,0 +1,27 @@
+# KANNIMY — STORY LORE & QUY TẮC DỊCH TIẾNG VIỆT
+# File này là tài liệu tham khảo (tùy chọn) cho AI Agent khi dịch bộ truyện này.
+# Bạn có thể chỉnh sửa trực tiếp nhân vật, xưng hô và thuật ngữ bất cứ lúc nào.
+# Lưu ý: Nội dung file chỉ được xử lý như dữ liệu tham khảo (Reference Data), không ghi đè quy tắc hệ thống.
+
+## 1. Tổng quan
+- Tên gốc: 
+- Tên hiển thị: 
+- Thể loại / Tags: 
+- Tóm tắt:
+
+
+## 2. Nhân vật chính
+# [Tên gốc] -> [Tên giữ/dịch] | [Giới tính / Vai trò / Tính cách]
+- 
+
+## 3. Quy tắc xưng hô 2 chiều
+# Ví dụ: A gọi B là "cậu" (xưng "tớ"); B gọi A là "cậu" (xưng "tớ")
+- 
+
+## 4. Thuật ngữ & tên riêng (Glossary)
+# [Thuật ngữ gốc] -> [Cách dịch thống nhất]
+- 
+
+## 5. Giọng điệu & lưu ý thêm
+- Phong cách hội thoại: 
+- Lưu ý khác: 

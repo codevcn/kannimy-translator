@@ -1,0 +1,63 @@
+{
+  "schema_version": "kannimy-models-lock/1.0",
+  "upstream_repo": "https://github.com/zyddnys/manga-image-translator",
+  "upstream_commit": "35bb0de1effe55e795188c072655808dad1b14c7",
+  "upstream_license": "GPL-3.0-only",
+  "note": "Checkpoints extracted directly from upstream _MODEL_MAPPING definitions. Verify individual checkpoint license terms prior to public redistribution. Standalone HF models are deferred per ALIGN-001 D1.",
+  "checkpoints": {
+    "detect_default": {
+      "role": "detection",
+      "upstream_key": "default",
+      "filename": "detect-20241225.ckpt",
+      "source_file": "upstream/manga-image-translator/manga_translator/detection/default.py",
+      "url": "https://github.com/zyddnys/manga-image-translator/releases/download/beta-0.3/detect-20241225.ckpt",
+      "sha256": "67ce1c4ed4793860f038c71189ba9630a7756f7683b1ee5afb69ca0687dc502e",
+      "license_note": "Distributed via zyddnys/manga-image-translator beta-0.3 release; verify before public redistribution."
+    },
+    "detect_ctd_cuda": {
+      "role": "detection_fallback",
+      "upstream_key": "ctd",
+      "filename": "comictextdetector.pt",
+      "source_file": "upstream/manga-image-translator/manga_translator/detection/ctd.py",
+      "url": "https://github.com/zyddnys/manga-image-translator/releases/download/beta-0.3/comictextdetector.pt",
+      "sha256": "1f90fa60aeeb1eb82e2ac1167a66bf139a8a61b8780acd351ead55268540cccb",
+      "license_note": "Distributed via zyddnys/manga-image-translator beta-0.3 release; verify before public redistribution."
+    },
+    "detect_ctd_onnx": {
+      "role": "detection_fallback_cpu",
+      "upstream_key": "ctd",
+      "filename": "comictextdetector.pt.onnx",
+      "source_file": "upstream/manga-image-translator/manga_translator/detection/ctd.py",
+      "url": "https://github.com/zyddnys/manga-image-translator/releases/download/beta-0.3/comictextdetector.pt.onnx",
+      "sha256": "1a86ace74961413cbd650002e7bb4dcec4980ffa21b2f19b86933372071d718f",
+      "license_note": "Distributed via zyddnys/manga-image-translator beta-0.3 release; verify before public redistribution."
+    },
+    "ocr_48px_model": {
+      "role": "ocr",
+      "upstream_key": "48px",
+      "filename": "ocr_ar_48px.ckpt",
+      "source_file": "upstream/manga-image-translator/manga_translator/ocr/model_48px.py",
+      "url": "https://github.com/zyddnys/manga-image-translator/releases/download/beta-0.3/ocr_ar_48px.ckpt",
+      "sha256": "29daa46d080818bb4ab239a518a88338cbccff8f901bef8c9db191a7cb97671d",
+      "license_note": "Multilingual OCR checkpoint from zyddnys/manga-image-translator beta-0.3 release."
+    },
+    "ocr_48px_dict": {
+      "role": "ocr_alphabet",
+      "upstream_key": "48px",
+      "filename": "alphabet-all-v7.txt",
+      "source_file": "upstream/manga-image-translator/manga_translator/ocr/model_48px.py",
+      "url": "https://github.com/zyddnys/manga-image-translator/releases/download/beta-0.3/alphabet-all-v7.txt",
+      "sha256": "f5722368146aa0fbcc9f4726866e4efc3203318ebb66c811d8cbbe915576538a",
+      "license_note": "Alphabet file accompanying ocr_ar_48px.ckpt."
+    },
+    "inpaint_lama_large": {
+      "role": "inpainting",
+      "upstream_key": "lama_large",
+      "filename": "lama_large_512px.ckpt",
+      "source_file": "upstream/manga-image-translator/manga_translator/inpainting/inpainting_lama_mpe.py",
+      "url": "https://huggingface.co/dreMaz/AnimeMangaInpainting/resolve/main/lama_large_512px.ckpt",
+      "sha256": "11d30fbb3000fb2eceae318b75d9ced9229d99ae990a7f8b3ac35c8d31f2c935",
+      "license_note": "Hosted at dreMaz/AnimeMangaInpainting on Hugging Face; verify model card license prior to redistribution."
+    }
+  }
+}

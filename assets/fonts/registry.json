@@ -1,0 +1,22 @@
+{
+  "schema_version": "kannimy-font-registry/1.0",
+  "default_font_id": "be_vietnam_pro",
+  "note": "To swap fonts later, add a font directory under assets/fonts/, append an entry here, and pass --font <id> or set KANNIMY_DEFAULT_FONT in .env.",
+  "fonts": {
+    "be_vietnam_pro": {
+      "family": "Be Vietnam Pro",
+      "license": "SIL OFL 1.1",
+      "license_path": "be-vietnam-pro/OFL.txt",
+      "weights": {
+        "regular": "be-vietnam-pro/BeVietnamPro-Regular.ttf",
+        "bold": "be-vietnam-pro/BeVietnamPro-Bold.ttf"
+      },
+      "sha256": {
+        "regular": "cd1ef6e9d7db28ad5cdb88a65ccbe693870e60d340b791f349d248342b4fe4c3",
+        "bold": "7f738fe5c43c8872807b20e2d30d42163618de8a4daf7f48a939adac32c16847"
+      },
+      "fallback_ids": [],
+      "recommended_for": ["modern", "school", "romance", "slice_of_life"]
+    }
+  }
+}

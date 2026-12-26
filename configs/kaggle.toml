@@ -1,0 +1,20 @@
+[provider]
+name = "kaggle"
+username_env = "KAGGLE_USERNAME"
+key_env = "KAGGLE_KEY"
+cache_dataset_slug = "kannimy-vision-cache"
+worker_kernel_slug = "kannimy-gpu-worker"
+accelerator = "NvidiaTeslaT4"
+gpu_count = 1 # Default 1 T4 per D4 decision; do not use T4x2 without benchmark
+enable_internet = true
+
+[lifecycle]
+batch_timeout_s = 1800
+poll_interval_s = 20
+max_retries = 1
+
+[precision]
+lama = "fp32" # MANDATORY on T4: upstream switches fp16 -> bf16, and T4 lacks native BF16
+detector = "fp16" # Verified before enabling; safe fallback fp32
+ocr = "fp16" # Verified before enabling; safe fallback fp32
+fallback = "fp32"

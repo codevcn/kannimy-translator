@@ -1,0 +1,11 @@
+GPL-3.0-only
+
+kannimy-translator incorporates and integrates with upstream
+zyddnys/manga-image-translator (GPL-3.0-only) and MIT-licensed Vietnamese
+localization modules extracted from kannan-translator (assets/vi_pack/).
+Combination of MIT code into a GPL-3.0-only project is distributed under
+the terms of the GNU General Public License, version 3 only.
+
+See upstream/manga-image-translator/LICENSE for the full GPL-3.0 license text,
+and THIRD_PARTY_NOTICES.md for component provenance and individual licenses
+(including SIL OFL 1.1 for bundled fonts).

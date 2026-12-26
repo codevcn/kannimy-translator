@@ -1,0 +1,52 @@
+# AGENTS.md — Quy tắc vận hành cho AI Agent
+
+Tài liệu ngắn gọn nêu các ranh giới bắt buộc, lệnh chuẩn và quy tắc đồng bộ tài liệu cho repo `kannimy-translator`.
+
+## 1. Ranh giới bất biến (KHÔNG tự ý sửa)
+
+- `upstream/manga-image-translator/` (pin tại commit `35bb0de1effe55e795188c072655808dad1b14c7`).
+- Các module bảo vệ cốt lõi của engine dịch (khi chưa được giao task sửa trực tiếp):
+  - `src/kannimy/local_agent/strict_validator.py`
+  - `src/kannimy/contracts.py`
+  - `configs/default.toml`
+  - `src/kannimy/vision/regions.py`
+  - `src/kannimy/providers/gpu/registry.py`, `src/kannimy/providers/gpu/base.py`
+- Toàn bộ thư mục `chapters/` trong dữ liệu truyện và các output namespace đã chốt.
+- **Cô lập crawler:** `tools/kannimy-crawler/` tuyệt đối không import `kannimy.*` hay `kannan.*`; không bundle binary `AGPL-3.0` (`manga-downloader`) vào repo.
+- **Bảo mật & chống bot:** không đọc/in/upload `.env` hoặc secrets; không bao giờ vượt CAPTCHA/Cloudflare/challenge gate.
+- **GPU cloud:** phải xin xác nhận trước khi chạy `vision --provider modal` (trả phí) hoặc `--provider kaggle` (quota GPU). `resume` chỉ chạy CPU.
+- **File gốc bắt buộc giữ ở root:** `LICENSE`, `THIRD_PARTY_NOTICES.md` (được tham chiếu trực tiếp bởi `kaggle_provider.py`, `modal_worker.py` và `test_m1_foundation.py`).
+
+## 2. Lệnh chuẩn (Windows PowerShell 5.1)
+
+Không dùng `&&` / `||` (dùng `;` và kiểm tra `$LASTEXITCODE`). Luôn lưu/khôi phục `$env:PYTHONPATH` khi chuyển giữa crawler và engine dịch.
+
+```powershell
+# Kiểm thử engine dịch
+$env:PYTHONPATH = (Resolve-Path ".\src").Path
+python -m pytest -v
+
+# Kiểm thử crawler độc lập
+$env:PYTHONPATH = (Resolve-Path ".\tools\kannimy-crawler\src").Path
+python -m pytest tools/kannimy-crawler/tests -v
+```
+
+## 3. Project Skills (ưu tiên kích hoạt theo tác vụ)
+
+- Chỉ cào / kiểm tra / liệt kê chapter: `.agents/skills/kannimy-crawl-flow/SKILL.md`
+- Chỉ dịch & render trên folder truyện đã có: `.agents/skills/kannimy-translate-flow/SKILL.md`
+- Đầu cuối từ URL → ảnh dịch tiếng Việt: `.agents/skills/kannimy-use/SKILL.md`
+
+## 4. Quy tắc đồng bộ tài liệu (proportional)
+
+- Đổi hành vi sống của feature → cập nhật `docs/features/<slug>.md` tương ứng.
+- Đổi quyết định kiến trúc lớn → thêm ADR mới tại `docs/decisions/NNNN-<slug>.md` (không xóa ADR cũ; đánh dấu `Superseded by ADR-XXXX` nếu thay thế).
+- Phát sinh hoặc đóng backlog → cập nhật `docs/roadmap.md`.
+- Báo cáo PoC/bản vá cũ → đưa vào `docs/archive/` kèm archive banner.
+- Tài liệu tổng quan & mục lục: [README.md](./README.md), [docs/README.md](./docs/README.md).
+
+## 5. Giới hạn kiểm chứng đã biết
+
+- Ngôn ngữ nguồn v1: `JPN`, `CHS`, `CHT`, `ENG`, `KOR` → `VIN`; hiện mới live-test GPU trên `ENG` và `KOR` (`JPN`/`CHS`/`CHT` mới có unit test).
+- `manga-downloader` không trả `cover_url`/`authors` trong `list --json` (hoàn tất với `warnings`); `comix.li` có thể mở cửa sổ Chrome để vượt bước kiểm tra của site.
+- Repo hiện không có `.git` ở thư mục root; lưu ý dùng bản sao/backup cẩn thận trước thay đổi lớn.

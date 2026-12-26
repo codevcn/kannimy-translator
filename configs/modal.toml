@@ -1,0 +1,27 @@
+[provider]
+name = "modal"
+profile_env = "MODAL_PROFILE"
+default_profile = "codevoicainay"
+app_name = "kannimy-vision"
+volume_name = "kannimy-models"
+volume_mount_path = "/models"
+gpu = "L4"
+gpu_count = 1
+allow_auto_fallback = false # Must be explicitly enabled by user config
+
+[lifecycle]
+min_containers = 0
+buffer_containers = 0
+scaledown_window_s = 60
+timeout_s = 900
+max_containers = 1
+
+[precision]
+lama = "bf16" # Falls back to fp32 if native BF16 unsupported
+detector = "fp16" # Verified before enabling; safe fallback fp32
+ocr = "fp16" # Verified before enabling; safe fallback fp32
+fallback = "fp32"
+
+[modal]
+max_batch_pages = 24
+max_batch_bytes = 41943040 # 40 MiB input payload cap per RPC batch (C7)

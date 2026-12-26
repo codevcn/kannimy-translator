@@ -1,0 +1,40 @@
+# Mục lục Tài liệu (`docs/`)
+
+Cấu trúc tài liệu 2 lớp theo [project-docs-organization](../.agents/skills/project-docs-organization/SKILL.md), tách rõ **tài liệu sống** (sự thật hiện hành) và **tài liệu lưu trữ lịch sử**.
+
+## 1. Tài liệu sống (Living Documentation — Source of Truth)
+
+- **Tổng quan & bắt đầu nhanh:** [../README.md](../README.md)
+- **Quy tắc cho AI Agent:** [../AGENTS.md](../AGENTS.md)
+- **Lộ trình & backlog:** [roadmap.md](./roadmap.md)
+- **Giấy phép & nguồn gốc bên thứ ba:** [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), [../LICENSE](../LICENSE)
+
+### Đặc tả tính năng (`docs/features/`)
+
+| Tài liệu | Phạm vi |
+| :--- | :--- |
+| [translation-pipeline.md](./features/translation-pipeline.md) | Pipeline dịch & render tiếng Việt (`validate` → `vision` → `prepare` → `submit` → `resume` → `status`), cấu hình GPU, font, handoff và OCR |
+| [crawler.md](./features/crawler.md) | Crawler đa nguồn độc lập (`mangadex`, `webtoons`, `comix`), hợp đồng provider, exit codes, guard bảo mật và ranh giới `AGPL-3.0` |
+
+### Quyết định kiến trúc (`docs/decisions/`)
+
+Xem bảng chỉ mục và template tại [decisions/README.md](./decisions/README.md).
+
+### Tài liệu cục bộ giữ nguyên vị trí (Package-local & Tool-required)
+
+- [../tools/kannimy-crawler/README.md](../tools/kannimy-crawler/README.md) — README gói crawler độc lập
+- [../assets/vi_pack/README.md](../assets/vi_pack/README.md) — Danh mục, SHA-256 và nguồn gốc gói tri thức tiếng Việt (`MIT`)
+- Project Skills (`.agents/skills/`):
+  - [kannimy-crawl-flow](../.agents/skills/kannimy-crawl-flow/SKILL.md) (`v2.1.0`) — luồng cào truyện đa nguồn
+  - [kannimy-translate-flow](../.agents/skills/kannimy-translate-flow/SKILL.md) (`v1.0.1`) — luồng dịch & render sau khi có folder truyện
+  - [kannimy-use](../.agents/skills/kannimy-use/SKILL.md) (`v1.0.1`) — orchestrator đầu cuối (crawl → translate)
+
+## 2. Tài liệu lưu trữ lịch sử (`docs/archive/` — Reference Only)
+
+Xem ghi chú tại [archive/README.md](./archive/README.md).
+
+| Tài liệu | Ngày lưu trữ | Ghi chú |
+| :--- | :--- | :--- |
+| `archive/master-initial-prompt.md` *(local-only, gitignored)* | 2026-12-26 | Prompt khởi tạo ban đầu (`MASTER_INITIAL_PROMPT.md` cũ); giữ local, không đưa lên repo public |
+| [archive/kannimy-crawler-v2-spec.md](./archive/kannimy-crawler-v2-spec.md) | 2026-12-26 | Đặc tả thiết kế & kế hoạch milestone M0–M4 của `TASK-KANNIMY-CRAWLER-V2` (đã `APPROVED` Round 4/6) |
+| [archive/fix-murcielago-ocr-v3-report.md](./archive/fix-murcielago-ocr-v3-report.md) | 2026-12-26 | Báo cáo điều tra & kiểm chứng OCR Fix 1 & Fix 2 trên `murcielago/chapter_09` (`modal_v3`) |

@@ -1,0 +1,80 @@
+# kannimy-translate-flow — Handoff Contract, CLI Flags & Troubleshooting
+
+## CLI Subcommands (`src/kannimy/cli.py`)
+
+| Subcommand | Required | Key Optional Flags |
+|---|---|---|
+| `validate <series_dir>` | `--chapter <name>` | `--skip-hash` (skip SHA-256 check) |
+| `status <series_dir>` | `--chapter <name>` | `--output-ns <ns>` |
+| `vision <series_dir>` | `--chapter <name>` | `--provider modal\|kaggle\|mock` (default `modal`), `--output-ns <ns>` (defaults to provider name), `--two-pass`, `--pages 001.png,002.png`, `--detector default\|ctd`, `--reading-layout standard\|four_koma\|auto`, `--text-threshold <float>`, `--box-threshold <float>` |
+| `prepare <series_dir>` | `--chapter <name>` | `--output-ns <ns>`, `--agent antigravity_handoff` |
+| `submit <series_dir>` | `--chapter <name>`, `--response <path>` | `--output-ns <ns>`, `--agent antigravity_handoff`, `--request-id <id>`, `--replace` (requires `--request-id`) |
+| `resume <series_dir>` | `--chapter <name>` | `--output-ns <ns>`, `--font <font_id>`, `--compare`, `--min-font-size <int>` |
+
+## Output Layout (`<series_dir>/output/<chapter>/[output-ns/]`)
+
+```text
+output/<chapter>/<ns>/
+├── input_snapshot.json            # execution-bound SHA-256 baseline of chapters/<chapter>/
+├── vision_meta.json               # provider timing, batch_count, cost_rate / estimated_cost_usd
+├── regions.json                   # detected/OCR/inpaint metadata + artifact_sha256
+├── clean/                         # cleaned PNG pages (verified SHA-256 on resume)
+├── handoff/
+│   ├── state.json                 # chunk status, commit pointers, pronoun_state, semantic_continuations
+│   ├── <request_id>_request.json
+│   ├── <request_id>_prompt.md
+│   ├── <request_id>_response.json
+│   └── revisions/                 # immutable revision files emitted by submit --replace
+├── effective_reading_order.json   # derived reading order from validated continues_from hints
+├── translated/                    # final Vietnamese PNG pages
+├── compare/                       # 3-column Original|Clean|Translated PNGs (when --compare)
+└── test_report.json               # integrity flags, region/empty OCR counts, timing, coverage note
+```
+
+## Strict Translation Response Contract (`kannimy-translation-response/1.0`)
+
+Allowed root keys **only** (extra root keys and duplicate JSON keys are rejected):
+
+```json
+{
+  "schema_version": "kannimy-translation-response/1.0",
+  "request_id": "<exact request_id>",
+  "artifact_sha256": "<exact artifact_sha256>",
+  "translations": [
+    {
+      "region_id": "<exact region_id>",
+      "translation": "<non-empty NFC Vietnamese text>",
+      "speaker": null,
+      "semantic_role": null,
+      "continues_from": null
+    }
+  ],
+  "pronoun_updates": []
+}
+```
+
+- **Strict 1-to-1:** Never map by array index. Include every requested `region_id` exactly once. Do not wrap with leading/trailing conversational prose. Keep proper nouns/short interjections if appropriate (never drop or return whitespace-only).
+- **`continues_from`:** Optional `region_id` string on the same page for split bubbles continuing a non-adjacent earlier bubble.
+- **`--replace` rules:** Works only on `SUBMITTED` chunks with `--request-id`. Writes immutable files under `handoff/revisions/` and flips `handoff/state.json` atomically. Rejects edits that change `pronoun_updates` or `semantic_continuations`.
+
+Common `strict_validator.py` errors:
+- `MalformedJsonError`: invalid JSON, duplicate keys, wrong root field types, or unexpected root keys.
+- `UncontrolledProseError`: leading/trailing prose or multiple/broken code fences.
+- `StaleResponseError`: mismatched `schema_version`, `request_id`, or `artifact_sha256`.
+- `MissingRegionIdError` / `UnknownRegionIdError` / `DuplicateRegionIdError`: region ID set does not match the request 1-to-1.
+- `InvalidTranslationTypeError`: non-string or empty/whitespace-only `translation`, or invalid `continues_from`.
+
+## Provider & Rendering Config Highlights
+
+- **`configs/modal.toml`:** Modal L4 (`app_name = "kannimy-vision"`, `volume_name = "kannimy-models"`), `lama = "bf16"`, `max_batch_pages = 24`, `max_batch_bytes = 41943040` (40 MiB), `allow_auto_fallback = false`.
+- **`configs/kaggle.toml`:** Kaggle T4 (`NvidiaTeslaT4`, `gpu_count = 1`), `lama = "fp32"` (mandatory — T4 lacks native BF16).
+- **`configs/default.toml`:** `target_language = "VIN"`, `supported_source_languages = ["JPN", "CHS", "CHT", "ENG", "KOR"]`, `default_font_id = "be_vietnam_pro"` (registered in `assets/fonts/registry.json`), `min_font_size = 10`, `overflow_policy = "error"`.
+
+## Troubleshooting
+
+- **`CREDENTIAL_ERROR` (exit `2`):** `.env` is malformed/conflicting or missing for cloud providers. Do not print `.env`; ask the user to fix it.
+- **`Output namespace already contains completed artifact`:** Modal refuses overwriting an existing `regions.json` before modifying `input_snapshot.json`. Pass a fresh `--output-ns` (do the same for every new Kaggle run to keep artifacts isolated).
+- **Duplicate/uncertain GPU job ledger state (`RUNNING`/`UNCERTAIN`):** Do not retry or start a new job to bypass the guard; inspect and reconcile the existing job/state first.
+- **`input_snapshot.json` mismatch / not `COMPLETED`:** `chapters/<chapter>/` changed after `vision`, or the prior vision job failed. Never hand-edit `input_snapshot.json`; investigate and re-run `vision` into a fresh namespace with approval.
+- **Overflow error at `min_font_size = 10`:** Tighten Vietnamese phrasing via `submit --replace` first. Only lower `--min-font-size` if the user explicitly approves.
+- **`empty_ocr_regions` / `needs_review` / `skipped_page_number`:** Regions with `ocr_empty` or `inpaint_method == "skipped_page_number"` are excluded from handoff chunks automatically. Report remaining `empty_ocr_regions` and any `needs_review` lines honestly.

@@ -1,0 +1,14 @@
+# Local Windows CPU environment baseline (verified Python 3.12.0 on Windows)
+# No torch required locally — vision runs on Modal L4 / Kaggle T4 cloud GPU.
+pydantic==2.13.5
+pillow==11.3.0
+opencv-python==4.9.0.80
+numpy>=1.26
+regex==2026.4.4
+python-dotenv==1.0.1
+modal==1.6.2
+kaggle==2.1.2
+huggingface_hub==1.11.0
+httpx>=0.27
+requests>=2.31
+pytest==9.1.1
