@@ -2,7 +2,7 @@
   <img alt="kannimy-translator logo" src="./assets/branding/logo-circle.png" width="160" height="160" />
 </p>
 
-# kannimy-translator
+# Kannimy Translator
 
 Hệ thống cào và dịch truyện tranh sang **tiếng Việt (`VIN`)** chạy local trên Windows CPU-only (render, handoff và kiểm định chạy thuần CPU; bước Detection, OCR và LaMa inpainting chạy trên GPU cloud tùy chọn).
 
