@@ -28,7 +28,7 @@
 - **Resume:** `mangadex` (`url_plan`) cache tăng dần từng trang qua `.url_plan_cache.json` gắn identity; `webtoons`/`comix` (`staging_fetch`) không resume theo từng ảnh ở v2 mà chỉ tái sử dụng staging đã hoàn tất và xác minh đầy đủ (kể cả metadata cover).
 - **Kiểm thử gần nhất:** `pytest tools/kannimy-crawler/tests -v` đạt `63 passed, 1 warning in 18.39s` (warning duy nhất là `DecompressionBombWarning` dự kiến ở test pixel-limit). Đã live PoC thành công `webtoons.com` (`232` JPG, `ttb`) và `comix.li` (`28` WEBP, `ltr`, `--group Official`), cả hai đạt `kannimy validate` (`hashes_verified: true`).
 - **Giới hạn đã biết:** `manga-downloader v30.0.1` chưa trả `cover_url`/`authors` trong `list --json` (hoàn tất với `warnings`); `comix.li` mở cửa sổ Chrome để qua bước kiểm tra của site; chưa live-test lại `mangadex` sau refactor v2.
-- **Tài liệu & Skill liên quan:** [tools/kannimy-crawler/README.md](../../tools/kannimy-crawler/README.md), [.agents/skills/kannimy-crawl-flow/SKILL.md](../../.agents/skills/kannimy-crawl-flow/SKILL.md), bản đặc tả kế hoạch cũ tại [archive/kannimy-crawler-v2-spec.md](../archive/kannimy-crawler-v2-spec.md).
+- **Tài liệu & Skill liên quan:** [tools/kannimy-crawler/README.md](../../tools/kannimy-crawler/README.md), [external-services.md](../specs/external-services.md) *(chi tiết MangaDex OAuth 2.0 & ranh giới dịch vụ ngoài)*, [.agents/skills/kannimy-crawl-flow/SKILL.md](../../.agents/skills/kannimy-crawl-flow/SKILL.md), bản đặc tả kế hoạch cũ tại [archive/kannimy-crawler-v2-spec.md](../archive/kannimy-crawler-v2-spec.md).
 
 ## 3. File nguồn & kiểm thử chính
 

@@ -40,6 +40,7 @@ python -m pytest tools/kannimy-crawler/tests -v
 ## 4. Quy tắc đồng bộ tài liệu (proportional)
 
 - Đổi hành vi sống của feature → cập nhật `docs/features/<slug>.md` tương ứng.
+- Thêm/bỏ dịch vụ ngoài, đổi endpoint, auth flow, biến env, chi phí/quota hoặc ranh giới dữ liệu gửi ra ngoài → cập nhật `docs/specs/external-services.md`.
 - Đổi quyết định kiến trúc lớn → thêm ADR mới tại `docs/decisions/NNNN-<slug>.md` (không xóa ADR cũ; đánh dấu `Superseded by ADR-XXXX` nếu thay thế).
 - Phát sinh hoặc đóng backlog → cập nhật `docs/roadmap.md`.
 - Báo cáo PoC/bản vá cũ → đưa vào `docs/archive/` kèm archive banner.

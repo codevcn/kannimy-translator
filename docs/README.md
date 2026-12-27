@@ -20,14 +20,22 @@ Cấu trúc tài liệu 2 lớp theo [project-docs-organization](../.agents/skil
 
 Xem bảng chỉ mục và template tại [decisions/README.md](./decisions/README.md).
 
+### Đặc tả kỹ thuật (`docs/specs/`)
+
+| Tài liệu | Phạm vi |
+| :--- | :--- |
+| [external-services.md](./specs/external-services.md) | SSOT các dịch vụ bên ngoài (Modal, Kaggle, Hugging Face, MangaDex API/OAuth, Webtoons/Comix, kho model/build), ranh giới credential và phụ thuộc không dùng trực tiếp |
+
 ### Tài liệu cục bộ giữ nguyên vị trí (Package-local & Tool-required)
 
 - [../tools/kannimy-crawler/README.md](../tools/kannimy-crawler/README.md) — README gói crawler độc lập
 - [../assets/vi_pack/README.md](../assets/vi_pack/README.md) — Danh mục, SHA-256 và nguồn gốc gói tri thức tiếng Việt (`MIT`)
 - Project Skills (`.agents/skills/`):
   - [kannimy-crawl-flow](../.agents/skills/kannimy-crawl-flow/SKILL.md) (`v2.1.0`) — luồng cào truyện đa nguồn
+  - [kannimy-series-check](../.agents/skills/kannimy-series-check/SKILL.md) (`v1.1.0`) — kiểm tra độ đầy đủ kỹ thuật, cover, metadata & lore trước khi dịch
   - [kannimy-translate-flow](../.agents/skills/kannimy-translate-flow/SKILL.md) (`v1.0.1`) — luồng dịch & render sau khi có folder truyện
   - [kannimy-use](../.agents/skills/kannimy-use/SKILL.md) (`v1.0.1`) — orchestrator đầu cuối (crawl → translate)
+  - [kannimy-user-guide](../.agents/skills/kannimy-user-guide/SKILL.md) (`v1.0.0`) — cẩm nang hướng dẫn người dùng cuối (non-tech) & vai trò từng skill
 
 ## 2. Tài liệu lưu trữ lịch sử (`docs/archive/` — Reference Only)
 
