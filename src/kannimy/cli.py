@@ -11,6 +11,7 @@ from typing import Sequence
 from .config import CredentialError, load_kannimy_env, redact_secrets
 from .pipeline import (
     get_chapter_status,
+    run_continuity_export,
     run_kaggle_collect,
     run_prepare_stage,
     run_resume_stage,
@@ -54,6 +55,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_prep.add_argument("--chapter", required=True)
     p_prep.add_argument("--output-ns", default=None, help="Optional output sub-namespace (e.g. modal, kaggle, mock).")
     p_prep.add_argument("--agent", default="antigravity_handoff")
+    p_prep.add_argument("--continuity", default=None, help="Optional prior chapter continuity snapshot JSON path.")
+    p_prep.add_argument("--glossary", default=None, help="Optional glossary JSON file mapping source -> target.")
+
+    p_cexp = sub.add_parser(
+        "continuity-export",
+        help="Export a verified series continuity snapshot from a completed, rendered chapter.",
+    )
+    p_cexp.add_argument("series_dir")
+    p_cexp.add_argument("--chapter", required=True)
+    p_cexp.add_argument("--output-ns", default=None)
+    p_cexp.add_argument("--out", required=True, help="Output JSON path under <series_dir>/output/.")
+    sum_group = p_cexp.add_mutually_exclusive_group()
+    sum_group.add_argument("--summary", default=None, help="Short story summary (<= 1500 chars).")
+    sum_group.add_argument("--summary-file", default=None, help="UTF-8 text file containing short story summary.")
+    p_cexp.add_argument("--glossary-file", default=None, help="Optional glossary JSON to merge (fail-closed on conflict).")
 
     p_sub = sub.add_parser("submit", help="Validate and store a local agent translation response JSON.")
     p_sub.add_argument("series_dir")
@@ -183,18 +199,37 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.chapter,
                 agent_name=args.agent,
                 output_ns=args.output_ns,
+                continuity_path=args.continuity,
+                glossary_path=args.glossary,
             )
-            print(
-                json.dumps(
-                    {
-                        "status": "OK",
-                        "chunks": len(reqs),
-                        "request_ids": [r.request_id for r in reqs],
-                    },
-                    ensure_ascii=False,
-                    indent=2,
-                )
+            payload: dict[str, object] = {
+                "status": "OK",
+                "chunks": len(reqs),
+                "request_ids": [r.request_id for r in reqs],
+            }
+            if args.continuity:
+                state_parts = [args.chapter] + ([args.output_ns] if args.output_ns else []) + ["handoff", "state.json"]
+                state_file = Path(args.series_dir) / "output" / Path(*state_parts)
+                if state_file.is_file():
+                    prov = json.loads(state_file.read_text(encoding="utf-8")).get("continuity_provenance")
+                    if prov:
+                        payload["continuity_provenance"] = prov
+                        if prov.get("gap_warning"):
+                            payload["gap_warning"] = prov["gap_warning"]
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+            return 0
+
+        if args.command == "continuity-export":
+            result = run_continuity_export(
+                args.series_dir,
+                args.chapter,
+                output_ns=args.output_ns,
+                out_path=args.out,
+                summary=args.summary,
+                summary_file=args.summary_file,
+                glossary_file=args.glossary_file,
             )
+            print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0
 
         if args.command == "submit":

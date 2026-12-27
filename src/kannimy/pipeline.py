@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 import io
 import json
+import os
 import secrets
 import time
 from pathlib import Path
@@ -16,6 +18,20 @@ from . import UPSTREAM_COMMIT
 from .config import load_default_render_min_font_size
 from .contracts import RegionsArtifact, TestReport, TranslationRequest, TranslationResponse
 from .local_agent.adapters.antigravity_handoff import AntigravityHandoffAdapter
+from .local_agent.characters import PronounRelationshipRegistry
+from .local_agent.continuity import (
+    ContinuityError,
+    SeriesContinuitySnapshot,
+    compute_handoff_revision_sha256,
+    load_continuity_snapshot,
+    load_glossary_file,
+    merge_glossaries,
+    sanitize_story_summary,
+    validate_completed_report,
+    validate_continuity_for_target,
+    verify_rendered_outputs_exist,
+)
+from .local_agent.glossary import GlossaryManager
 from .local_agent.registry import build_default_agent_registry
 from .providers.gpu.base import GpuDuplicateJobError, GpuJobFailedError, VisionJobRequest, VisionJobResult
 from .providers.gpu.kaggle_provider import KaggleGpuProvider
@@ -28,8 +44,10 @@ from .reporting.compare import build_three_column_comparison
 from .vision.regions import verify_artifact_integrity
 from .workspace import (
     LoadedChapter,
+    _is_reparse_point,
     atomic_write_bytes,
     atomic_write_json,
+    ensure_within_dir,
     load_and_validate_chapter,
     normalize_lang_code,
     resolve_output_path,
@@ -421,6 +439,49 @@ def run_kaggle_collect(
     }
 
 
+def _write_json_exclusive(path: Path, data: dict[str, Any]) -> None:
+    """Create a new UTF-8 JSON file atomically without overwriting any existing file (O_CREAT | O_EXCL)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_BINARY"):
+        flags |= os.O_BINARY
+    fd = os.open(str(path), flags, 0o644)
+    try:
+        written = 0
+        while written < len(raw):
+            n = os.write(fd, raw[written:])
+            if n <= 0:
+                raise OSError(f"Short write while creating {path}.")
+            written += n
+        os.fsync(fd)
+    except Exception:
+        os.close(fd)
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        raise
+    else:
+        os.close(fd)
+
+
+def _check_no_reparse_ancestors(target: Path, stop_at: Path) -> None:
+    """Reject symlinks/junctions anywhere along the chain from target up to stop_at (inclusive)."""
+    cur = target
+    stop_norm = os.path.normcase(os.path.abspath(str(stop_at)))
+    while True:
+        if cur.exists() or cur.is_symlink():
+            if _is_reparse_point(cur):
+                raise ContinuityError(f"Refusing path containing symlink/junction: {cur}")
+        if os.path.normcase(os.path.abspath(str(cur))) == stop_norm:
+            break
+        parent = cur.parent
+        if parent == cur:
+            break
+        cur = parent
+
+
 def run_prepare_stage(
     series_dir: str | Path,
     chapter_id: str,
@@ -428,6 +489,9 @@ def run_prepare_stage(
     agent_name: str = "antigravity_handoff",
     glossary: dict[str, str] | None = None,
     output_ns: str | None = None,
+    continuity_path: str | Path | None = None,
+    glossary_path: str | Path | None = None,
+    allow_mock_continuity_for_test: bool = False,
     adapter_instance: Any | None = None,
 ) -> list[TranslationRequest]:
     """Verify input_snapshot.json and regions.json hash & bounds before creating handoff chunks (T1-B03, R2-B02)."""
@@ -439,16 +503,167 @@ def run_prepare_stage(
     verify_artifact_integrity(artifact, verify_clean_files=False)
     verify_input_snapshot_against_disk(loaded, output_ns=output_ns, artifact=artifact)
 
-    adapter = adapter_instance or build_default_agent_registry().get(agent_name)
+    extra_glossary = merge_glossaries(
+        glossary or {},
+        load_glossary_file(glossary_path) if glossary_path is not None else {},
+    )
+    continuity_summary = ""
+    continuity_provenance: dict[str, Any] | None = None
+    seeded_pronouns: PronounRelationshipRegistry | None = None
+    merged_glossary = extra_glossary
+
+    if continuity_path is not None:
+        snap = load_continuity_snapshot(continuity_path)
+        _, continuity_provenance = validate_continuity_for_target(
+            snap,
+            target_series_slug=loaded.series.slug,
+            target_provider=loaded.series.provider,
+            target_provider_series_id=loaded.series.provider_series_id,
+            target_source_language=artifact.source_language,
+            target_chapter_number=loaded.chapter.chapter_number,
+            series_dir=loaded.series_dir,
+            allow_mock_for_test=allow_mock_continuity_for_test,
+        )
+        merged_glossary = merge_glossaries(snap.glossary, extra_glossary)
+        continuity_summary = sanitize_story_summary(snap.story_summary)
+        seeded_pronouns = PronounRelationshipRegistry()
+        seeded_pronouns.load_state(snap.pronoun_state)
+
+    if adapter_instance is not None:
+        adapter = adapter_instance
+    elif agent_name.lower().strip() == "antigravity_handoff" and (seeded_pronouns is not None or merged_glossary):
+        adapter = AntigravityHandoffAdapter(
+            pronoun_registry=seeded_pronouns,
+            glossary_manager=GlossaryManager(merged_glossary),
+        )
+    else:
+        adapter = build_default_agent_registry().get(agent_name)
+
+    extra_kwargs: dict[str, Any] = {}
+    if continuity_provenance is not None or continuity_summary:
+        extra_kwargs["continuity_summary"] = continuity_summary
+        extra_kwargs["continuity_provenance"] = continuity_provenance
     return adapter.prepare_handoff(
         artifact,
         series_dir=loaded.series_dir,
         chapter_id=loaded.chapter_id,
         series_reference=loaded.series.model_dump(),
         lore_text=loaded.lore_text,
-        glossary=glossary,
+        glossary=merged_glossary or None,
         output_ns=output_ns,
+        **extra_kwargs,
     )
+
+
+def run_continuity_export(
+    series_dir: str | Path,
+    chapter_id: str,
+    *,
+    output_ns: str | None = None,
+    out_path: str | Path,
+    summary: str | None = None,
+    summary_file: str | Path | None = None,
+    glossary_file: str | Path | None = None,
+    allow_mock_for_test: bool = False,
+) -> dict[str, Any]:
+    """Export a fail-closed series continuity snapshot from a fully completed, rendered chapter."""
+    if summary is not None and summary_file is not None:
+        raise ContinuityError("Specify either --summary or --summary-file, not both.")
+
+    loaded = load_and_validate_chapter(series_dir, chapter_id, verify_hashes=True)
+    regions_path = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns, "regions.json"))
+    if not regions_path.is_file():
+        raise ContinuityError(f"regions.json missing: {regions_path}")
+    artifact = RegionsArtifact.model_validate_json(regions_path.read_text(encoding="utf-8"))
+    clean_dir = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns, "clean"))
+    verify_artifact_integrity(artifact, clean_dir=clean_dir, verify_clean_files=True)
+    verify_input_snapshot_against_disk(loaded, output_ns=output_ns, artifact=artifact)
+
+    state_path = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns, "handoff", "state.json"))
+    if not state_path.is_file():
+        raise ContinuityError(f"Missing handoff/state.json: {state_path}")
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    chunks = state.get("chunks") if isinstance(state, dict) else None
+    if not isinstance(chunks, list) or not chunks:
+        raise ContinuityError("Cannot export continuity from empty or malformed handoff state.")
+    if state.get("artifact_sha256") != artifact.artifact_sha256:
+        raise ContinuityError("Handoff state artifact_sha256 does not match regions.json.")
+    pending = [c.get("request_id") for c in chunks if c.get("status") != "SUBMITTED"]
+    if pending:
+        raise ContinuityError(f"Cannot export continuity while chunks remain unsubmitted: {pending[:5]}")
+
+    handoff_rev = compute_handoff_revision_sha256(loaded.series_dir, loaded.chapter_id, output_ns=output_ns)
+
+    report_path = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns, "test_report.json"))
+    if not report_path.is_file():
+        raise ContinuityError(f"Missing test_report.json ({report_path}). Run CPU resume before exporting continuity.")
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    expected_sha_map = validate_completed_report(
+        report,
+        artifact=artifact,
+        expected_page_count=int(loaded.chapter.page_count),
+        expected_handoff_revision=handoff_rev,
+        allow_mock_for_test=allow_mock_for_test,
+    )
+    verify_rendered_outputs_exist(
+        loaded.series_dir,
+        loaded.chapter_id,
+        artifact,
+        output_ns=output_ns,
+        expected_sha256_map=expected_sha_map,
+    )
+
+    # Recover effective glossary from active first chunk request (if any) and merge optional glossary_file.
+    base_glossary: dict[str, str] = {}
+    first_req_rel = chunks[0].get("request_file")
+    if isinstance(first_req_rel, str) and first_req_rel:
+        first_req_path = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns, "handoff", first_req_rel))
+        if first_req_path.is_file():
+            first_req_raw = json.loads(first_req_path.read_text(encoding="utf-8"))
+            if isinstance(first_req_raw.get("glossary"), dict):
+                base_glossary = first_req_raw["glossary"]
+    extra_glossary = load_glossary_file(glossary_file) if glossary_file is not None else {}
+    merged_glossary = merge_glossaries(base_glossary, extra_glossary)
+
+    raw_summary = Path(summary_file).read_text(encoding="utf-8") if summary_file is not None else summary
+    safe_summary = sanitize_story_summary(raw_summary)
+
+    pronoun_state = state.get("pronoun_state") or {}
+    reg = PronounRelationshipRegistry()
+    reg.load_state(pronoun_state)
+
+    allowed_ns_dir = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns))
+    dest = Path(out_path)
+    _check_no_reparse_ancestors(dest, loaded.series_dir)
+    resolved_dest = ensure_within_dir(dest, allowed_ns_dir, label="continuity_out_path")
+
+    snapshot = SeriesContinuitySnapshot(
+        series_slug=loaded.series.slug,
+        provider=loaded.series.provider,
+        provider_series_id=loaded.series.provider_series_id,
+        source_chapter_id=loaded.chapter_id,
+        source_chapter_number=loaded.chapter.chapter_number,
+        source_output_ns=output_ns or "",
+        source_artifact_sha256=str(artifact.artifact_sha256),
+        source_handoff_revision_sha256=handoff_rev,
+        source_language=artifact.source_language,
+        pronoun_state=reg.export_state(),
+        glossary=merged_glossary,
+        story_summary=safe_summary,
+    )
+    _write_json_exclusive(resolved_dest, snapshot.model_dump())
+    return {
+        "status": "OK",
+        "path": str(resolved_dest),
+        "series_slug": snapshot.series_slug,
+        "source_chapter_id": snapshot.source_chapter_id,
+        "source_chapter_number": snapshot.source_chapter_number,
+        "source_artifact_sha256": snapshot.source_artifact_sha256,
+        "source_handoff_revision_sha256": snapshot.source_handoff_revision_sha256,
+        "pronoun_pairs": len(snapshot.pronoun_state),
+        "glossary_terms": len(snapshot.glossary),
+        "summary_chars": len(snapshot.story_summary),
+    }
 
 
 def run_submit_stage(
@@ -515,6 +730,7 @@ def run_resume_stage(
     eff_order_path, sem_continuations = handoff.write_effective_reading_order(
         loaded.series_dir, loaded.chapter_id, artifact, output_ns=output_ns
     )
+    handoff_rev = compute_handoff_revision_sha256(loaded.series_dir, loaded.chapter_id, output_ns=output_ns)
 
     freg = font_registry or FontRegistry()
     resolved_min_font = load_default_render_min_font_size() if min_font_size is None else min_font_size
@@ -525,6 +741,7 @@ def run_resume_stage(
         regions_by_page.setdefault(r.page_id, []).append(r)
 
     compare_files: list[str] = []
+    translated_sha256: dict[str, str] = {}
     for page in artifact.pages:
         if not page.clean_filename:
             raise FileNotFoundError(f"Page {page.page_id} has no clean image; cannot render.")
@@ -539,8 +756,10 @@ def run_resume_stage(
             )
         buf = io.BytesIO()
         rendered_im.save(buf, format="PNG")
+        png_bytes = buf.getvalue()
+        translated_sha256[page.clean_filename] = hashlib.sha256(png_bytes).hexdigest()
         out_png = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns, "translated", page.clean_filename))
-        atomic_write_bytes(loaded.series_dir, out_png, buf.getvalue())
+        atomic_write_bytes(loaded.series_dir, out_png, png_bytes)
 
         if emit_compare:
             orig_path = loaded.chapter_dir / page.source_filename
@@ -610,6 +829,8 @@ def run_resume_stage(
             "min_font_size": resolved_min_font,
             "effective_reading_order_file": eff_order_path.name,
             "semantic_continuations_count": len(sem_continuations),
+            "handoff_revision_sha256": handoff_rev,
+            "translated_sha256": translated_sha256,
             "gpu_page_time_s": gpu_page_time_s,
             "provider_wall_time_s": vision_meta.get("provider_wall_time_s"),
             "cost_rate_usd_per_s": vision_meta.get("cost_rate_usd_per_s"),

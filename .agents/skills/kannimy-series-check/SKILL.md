@@ -5,7 +5,7 @@ license: GPL-3.0-only
 compatibility: Requires Python 3.12+ (Pillow recommended for image decode and dimension verification). Read-only; does not require GPU, Internet, .env, or PYTHONPATH.
 metadata:
   author: kannimy-translator
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # kannimy-series-check Skill
@@ -27,7 +27,7 @@ python3 .agents/skills/kannimy-series-check/scripts/check_series_completeness.py
 ```
 
 Optional flags:
-- `--chapter <chapter_name>` — check only one chapter folder (default: all chapters under `chapters/`).
+- **`--chapter <chapter_name>`** — check only one chapter folder (default: all chapters under `chapters/`). Repeat per target chapter when auditing a selected subset of a multi-chapter series, sort by numeric `chapter_number` (decimal-aware, e.g., `12.5` before `13`), and flag any missing chapter numbers between selected chapters in plain language (e.g., *"Danh sách hiện thiếu chương 14 giữa chương 13 và 15"* — never auto-download missing chapters).
 - `--strict-lore` — promote empty optional `lore.txt` sections `2..5` (characters, pronouns, glossary, tone) to `INCOMPLETE`.
 - `--skip-hash` — quick structural pass only; **do not** use `--skip-hash` before starting a real translation run.
 

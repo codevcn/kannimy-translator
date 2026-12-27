@@ -33,7 +33,13 @@ def _handoff_parts(chapter_id: str, output_ns: str | None, *tail: str) -> tuple[
     return (chapter_id, "handoff", *tail)
 
 
-def _render_handoff_prompt(request: TranslationRequest, rules_text: str) -> str:
+def _render_handoff_prompt(
+    request: TranslationRequest,
+    rules_text: str,
+    *,
+    continuity_summary: str = "",
+    continuity_provenance: dict[str, Any] | None = None,
+) -> str:
     parts = [
         f"# KANNIMY TRANSLATION HANDOFF — {request.request_id}",
         "",
@@ -48,6 +54,16 @@ def _render_handoff_prompt(request: TranslationRequest, rules_text: str) -> str:
     ]
     if request.lore_reference_text.strip():
         parts.extend([wrap_reference_data("lore_txt", request.lore_reference_text), ""])
+    if continuity_summary.strip() or (continuity_provenance and continuity_provenance.get("gap_warning")):
+        cont_payload: dict[str, Any] = {}
+        if continuity_provenance:
+            cont_payload["source_chapter_id"] = continuity_provenance.get("source_chapter_id")
+            cont_payload["source_chapter_number"] = continuity_provenance.get("source_chapter_number")
+            if continuity_provenance.get("gap_warning"):
+                cont_payload["gap_warning"] = continuity_provenance["gap_warning"]
+        if continuity_summary.strip():
+            cont_payload["summary"] = continuity_summary.strip()
+        parts.extend([wrap_reference_data("previous_chapter_summary", cont_payload), ""])
     if request.glossary:
         parts.extend([wrap_reference_data("glossary", request.glossary), ""])
     if request.pronoun_state:
@@ -169,6 +185,8 @@ class AntigravityHandoffAdapter(LocalAgentAdapter):
         lore_text: str = "",
         glossary: dict[str, str] | None = None,
         output_ns: str | None = None,
+        continuity_summary: str = "",
+        continuity_provenance: dict[str, Any] | None = None,
     ) -> list[TranslationRequest]:
         if not artifact.artifact_sha256:
             raise ValueError("RegionsArtifact must have a stamped artifact_sha256 before prepare_handoff.")
@@ -236,7 +254,16 @@ class AntigravityHandoffAdapter(LocalAgentAdapter):
             req_path = resolve_output_path(series_dir, *_handoff_parts(chapter_id, output_ns, f"{request_id}_request.json"))
             prompt_path = resolve_output_path(series_dir, *_handoff_parts(chapter_id, output_ns, f"{request_id}_prompt.md"))
             atomic_write_json(series_dir, req_path, req.model_dump())
-            atomic_write_text(series_dir, prompt_path, _render_handoff_prompt(req, self._vi_pack.master_rules.rules_text))
+            atomic_write_text(
+                series_dir,
+                prompt_path,
+                _render_handoff_prompt(
+                    req,
+                    self._vi_pack.master_rules.rules_text,
+                    continuity_summary=continuity_summary,
+                    continuity_provenance=continuity_provenance,
+                ),
+            )
             requests.append(req)
             state_entries.append({
                 "request_id": request_id,
@@ -249,19 +276,22 @@ class AntigravityHandoffAdapter(LocalAgentAdapter):
             })
 
         state_path = resolve_output_path(series_dir, *_handoff_parts(chapter_id, output_ns, "state.json"))
-        atomic_write_json(
-            series_dir,
-            state_path,
-            {
-                "chapter_id": chapter_id,
-                "artifact_sha256": artifact.artifact_sha256,
-                "adapter": "antigravity_handoff",
-                "total_chunks": len(chunks),
-                "chunks": state_entries,
-                "pronoun_state": self._pronouns.export_state(),
-                "semantic_continuations": {},
-            },
-        )
+        initial_pronouns = self._pronouns.export_state()
+        state_payload: dict[str, Any] = {
+            "chapter_id": chapter_id,
+            "artifact_sha256": artifact.artifact_sha256,
+            "adapter": "antigravity_handoff",
+            "total_chunks": len(chunks),
+            "chunks": state_entries,
+            "initial_pronoun_state": initial_pronouns,
+            "pronoun_state": initial_pronouns,
+            "semantic_continuations": {},
+        }
+        if continuity_provenance:
+            state_payload["continuity_provenance"] = continuity_provenance
+        if continuity_summary.strip():
+            state_payload["continuity_summary"] = continuity_summary.strip()
+        atomic_write_json(series_dir, state_path, state_payload)
         return requests
 
     def _load_state(self, series_dir: Path, chapter_id: str, output_ns: str | None) -> dict[str, Any]:
@@ -282,6 +312,9 @@ class AntigravityHandoffAdapter(LocalAgentAdapter):
     ) -> list[dict[str, Any]]:
         """Replay PronounRelationshipRegistry across all submitted chunks in order and return boundary states."""
         reg = PronounRelationshipRegistry()
+        initial_pronouns = state.get("initial_pronoun_state") or {}
+        if isinstance(initial_pronouns, dict) and initial_pronouns:
+            reg.load_state(initial_pronouns)
         snapshots: list[dict[str, Any]] = []
         for entry in state["chunks"]:
             if entry["status"] != "SUBMITTED" or not entry.get("response_file"):
@@ -406,7 +439,16 @@ class AntigravityHandoffAdapter(LocalAgentAdapter):
                         new_next_prompt_path = resolve_output_path(series_dir, *_handoff_parts(chapter_id, output_ns, new_next_prompt_rel))
                         atomic_write_json(series_dir, new_next_req_path, next_req.model_dump())
                         staged_files.append(new_next_req_path)
-                        atomic_write_text(series_dir, new_next_prompt_path, _render_handoff_prompt(next_req, self._vi_pack.master_rules.rules_text))
+                        atomic_write_text(
+                            series_dir,
+                            new_next_prompt_path,
+                            _render_handoff_prompt(
+                                next_req,
+                                self._vi_pack.master_rules.rules_text,
+                                continuity_summary=str(state.get("continuity_summary") or ""),
+                                continuity_provenance=state.get("continuity_provenance"),
+                            ),
+                        )
                         staged_files.append(new_next_prompt_path)
                         next_entry["request_file"] = new_next_req_rel
                         next_entry["prompt_file"] = new_next_prompt_rel
@@ -488,7 +530,12 @@ class AntigravityHandoffAdapter(LocalAgentAdapter):
                 atomic_write_text(
                     series_dir,
                     next_prompt_path,
-                    _render_handoff_prompt(next_req, self._vi_pack.master_rules.rules_text),
+                    _render_handoff_prompt(
+                        next_req,
+                        self._vi_pack.master_rules.rules_text,
+                        continuity_summary=str(state.get("continuity_summary") or ""),
+                        continuity_provenance=state.get("continuity_provenance"),
+                    ),
                 )
 
             sem_cont = dict(state.get("semantic_continuations") or {})

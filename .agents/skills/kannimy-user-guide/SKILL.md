@@ -6,7 +6,7 @@ license: GPL-3.0-only
 compatibility: Does not require CLI execution, network access, GPU, or configuration files.
 metadata:
   author: kannimy-translator
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Kannimy End-User Guide Skill
@@ -52,10 +52,11 @@ Share these directly in Vietnamese when helping the user get started:
    > *"Dùng `/kannimy-series-check` kiểm tra thư mục `<đường dẫn truyện>` giúp tôi."*
 3. **Already have the folder, want to translate it into Vietnamese:**
    > *"Dùng `/kannimy-translate-flow` dịch chương `<tên chương>` trong `<đường dẫn truyện>` sang tiếng Việt, kèm ảnh so sánh."*
-4. **Have a link, want the full result from start to finish:**
-   > *"Dùng `/kannimy-use` tải và dịch chương `<số>` từ `<link truyện>` sang tiếng Việt, lưu ở `<thư mục lưu>`."*
+4. **Have a link, want the full result from start to finish (single or 5–10 chapters):**
+   > *"Dùng `/kannimy-use` tải và dịch chương `<số>` (hoặc danh sách chương `<12.5, 13, 15...>`) từ `<link truyện>` sang tiếng Việt, lưu ở `<thư mục lưu>`."*
 5. **Want to tweak dialogue or pronouns after translating:**
    > *"Trong bản dịch chương `<tên chương>`, sửa lại câu thoại/xưng hô này rồi xuất lại ảnh giúp tôi."* *(No extra cloud GPU run needed.)*
+6. **Multi-chapter note:** Kannimy processes chapters in numeric order one by one, carries character pronouns/glossary/short story summary forward between chapters automatically without modifying your original series notes, and alerts you if a chapter is missing in the sequence or hits an issue — already-finished chapters remain safe and do not need to be re-run.
 
 ---
 

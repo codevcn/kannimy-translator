@@ -5,7 +5,7 @@ license: GPL-3.0-only
 compatibility: Requires the kannimy-translator repository, CLI execution permissions, Python 3.12+, and configured .env credentials (plus user approval) when running cloud GPU providers (modal, kaggle). CPU-only steps (validate, prepare, submit, resume, status, mock) work offline.
 metadata:
   author: kannimy-translator
-  version: "1.0.1"
+  version: "1.1.0"
 ---
 
 # kannimy-translate-flow Skill
@@ -74,9 +74,10 @@ PYTHONPATH="$PWD/src" python3 -m kannimy.cli <command> [args]
 
 4. **Prepare translation handoff chunks (offline — only when no handoff exists):**
    ```powershell
-   python -m kannimy.cli prepare "<series_dir>" --chapter <chapter_name> --output-ns <ns>
+   python -m kannimy.cli prepare "<series_dir>" --chapter <chapter_name> --output-ns <ns> `
+     [--continuity "<prev_continuity.json>"] [--glossary "<glossary.json>"]
    ```
-   Produces `handoff/state.json`, `*_request.json`, and `*_prompt.md`.
+   Produces `handoff/state.json`, `*_request.json`, and `*_prompt.md`. When chaining multiple chapters in numeric order (`chapter_number`, decimal-aware), pass `--continuity` from the previous completed chapter (never copy `handoff/state.json` directly or edit `lore.txt`). If a gap warning is emitted (e.g., missing `chapter_14`), report it clearly and never fabricate missing-chapter events.
 
 5. **Translate and submit chunks strictly sequentially (offline):**
    For each `PENDING` chunk in order:
@@ -96,6 +97,14 @@ PYTHONPATH="$PWD/src" python3 -m kannimy.cli <command> [args]
      --output-ns <ns> [--font <font_id>] [--compare] [--min-font-size <int>]
    ```
 
-7. **Verify & report:**
-   - Read `output/<chapter>/<ns>/test_report.json`: confirm `source_integrity_verified: true`, `artifact_integrity_verified: true`, and report `page_count`, `region_count`, `empty_ocr_regions`, `gpu_time_s`, `estimated_cost_usd` (`null` if billing rate is unset), and `ocr_live_coverage_note`.
-   - When `--compare` is used, inspect sample pages in `compare/` (and `translated/`) visually for clipping, overlap, border touch, or OCR artifacts before final handoff.
+7. **Verify & report (incl. visual QA before continuity handoff):**
+   - Read `output/<chapter>/<ns>/test_report.json`: confirm `source_integrity_verified: true`, `artifact_integrity_verified: true`, `errors: []`, and report `page_count`, `region_count`, `empty_ocr_regions`, `gpu_time_s`, `estimated_cost_usd` (`null` if billing rate is unset), and `ocr_live_coverage_note`.
+   - When `--compare` is used, inspect sample pages in `compare/` (and `translated/`) visually for clipping, overlap, border touch, or OCR artifacts **before** exporting continuity or handing off to the next chapter.
+
+8. **Export continuity snapshot (multi-chapter chains only, offline, strictly AFTER Step 7 QA acceptance):**
+   ```powershell
+   python -m kannimy.cli continuity-export "<series_dir>" --chapter <chapter_name> --output-ns <ns> `
+     --out "<series_dir>/output/<chapter_name>/<ns>/continuity.json" `
+     [--summary "<short summary <=1500 chars>"] [--glossary-file "<glossary.json>"]
+   ```
+   Fail-closed: succeeds only after full chapter completion (`COMPLETED` snapshot, all chunks `SUBMITTED`, valid CPU `test_report.json` with `errors: []`, boolean `true` integrity flags, matching active handoff revision, full expected `translated/` files, non-mock, full page count). Destination must stay strictly inside `<series_dir>/output/<chapter_name>/<ns>/` (no overwrite). If the chapter is `NEEDS_REVIEW` or fails QA/render, record state in `output/<first_chapter>/batchctl_<batch_id>/checkpoint.json` and **pause continuity chaining** into later chapters unless the user explicitly approves independent translation.

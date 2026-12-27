@@ -5,7 +5,7 @@ license: GPL-3.0-only
 compatibility: Requires the kannimy-translator repository, CLI execution permissions, Internet access, Python 3.12+, pydantic>=2.10, httpx>=0.27, and Pillow>=11.0. Subprocess providers (webtoons, comix) require user-installed `manga-downloader` via KANNIMY_MANGA_DOWNLOADER_BIN or PATH.
 metadata:
   author: kannimy-translator
-  version: "2.1.0"
+  version: "2.2.0"
 ---
 
 # kannimy-crawl-flow Skill (Multi-Provider Router)
@@ -87,6 +87,7 @@ Always pass `--json` when parsing results programmatically.
 4. **Verify output:**
    - Confirm `status: "OK"` and review any `warnings` (e.g., missing cover/authors or browser check notices).
    - Confirm `downloaded_pages == total_pages` as integrity parity of verified fetched images — **note:** when a `staging_fetch` backend omits an independent source page count, `total_pages` equals the count of verified fetched pages, so do not claim 100% source completeness from equality alone.
+   - **Multi-chapter loops:** `kannimy_crawler acquire` stays strictly single-chapter per CLI call. When the user supplies multiple chapters, deduplicate chapter IDs (URLs differing only by page suffix refer to the same chapter), sort by numeric `chapter_number` (decimal-aware, e.g., `12.5` before `13`), run `acquire` sequentially into the same `--series-dir`, report any missing integer chapter gaps upfront without auto-downloading them, and validate each imported chapter individually.
    - Validate the imported chapter with `kannimy` without permanently hijacking `PYTHONPATH`:
      ```powershell
      $prevPyPath = $env:PYTHONPATH
