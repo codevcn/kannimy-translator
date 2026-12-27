@@ -1,8 +1,7 @@
 """Acquisition Contracts for Kannimy Crawler Subsystem.
 
 Defines standard types, descriptors, capabilities, manifests, and the unified
-CrawlerProvider interface. Zero dependencies on kannimy core pipeline or legacy
-kannan modules.
+CrawlerProvider interface. Zero dependencies on kannimy core pipeline.
 """
 
 from __future__ import annotations

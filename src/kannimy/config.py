@@ -125,7 +125,12 @@ def load_toml_config(path: str | Path) -> dict[str, Any]:
 
 def load_default_render_min_font_size(config_path: str | Path | None = None) -> int:
     """Resolve canonical [rendering].min_font_size from configs/default.toml (C2)."""
-    path = Path(config_path) if config_path else find_project_root() / "configs" / "default.toml"
+    if config_path:
+        path = Path(config_path)
+    else:
+        from .resources import resolve_resource_path
+
+        path = resolve_resource_path("configs", "default.toml")
     raw = load_toml_config(path)
     rendering = raw.get("rendering")
     if not isinstance(rendering, dict) or "min_font_size" not in rendering:

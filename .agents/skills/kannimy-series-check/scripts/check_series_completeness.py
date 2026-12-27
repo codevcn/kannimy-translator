@@ -5,7 +5,7 @@ Checks technical validity (schema, v1 languages, file list, sizes, SHA-256,
 Pillow dimensions/decode, symlink/traversal guards) PLUS translation readiness
 (cover art, rich metadata, and lore.txt overview context).
 
-Zero imports from kannimy.* or kannan.* — runs standalone with Python 3.12+
+Zero imports from kannimy.* — runs standalone with Python 3.12+
 (Pillow optional for image decode/dimension verification). Never modifies files,
 never accesses .env, and never makes network or GPU calls.
 

@@ -1,7 +1,6 @@
 """Directional character pronoun registry with guarded transitions (C11).
 
-Clean adaptation from assets/vi_pack/reference_modules/characters.py without ComicIR:
-- Fixes get_state(a, b) to stay strictly directional (no reverse (b, a) fallback).
+- Keeps get_state(a, b) strictly directional (no reverse (b, a) fallback).
 - Displays directed relationships with '->' instead of '↔'.
 """
 

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import UPSTREAM_COMMIT
-from ..config import find_project_root
+from ..resources import resolve_resource_path
 
 ALLOWED_DETECTORS = frozenset({"default", "ctd"})
 ALLOWED_OCRS = frozenset({"48px"})
@@ -67,7 +67,7 @@ def validate_vision_model_selection(detector: str, ocr: str, inpainter: str) -> 
 
 
 def load_models_lock(lock_path: str | Path | None = None) -> dict[str, CheckpointSpec]:
-    path = Path(lock_path) if lock_path else find_project_root() / "configs" / "models.lock.json"
+    path = Path(lock_path) if lock_path else resolve_resource_path("configs", "models.lock.json")
     raw = json.loads(path.read_text(encoding="utf-8"))
     if raw.get("upstream_commit") != UPSTREAM_COMMIT:
         raise CheckpointIntegrityError(

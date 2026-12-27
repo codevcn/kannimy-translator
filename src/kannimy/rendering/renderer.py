@@ -15,7 +15,15 @@ from PIL import Image, ImageDraw
 from ..config import load_default_render_min_font_size
 from ..contracts import RegionRecord
 from .font_registry import FontRegistry
-from .layout import FittedLayout, LayoutOverflowError, fit_text_to_box, render_compact_ink_aware_layer
+from .layout import (
+    FittedLayout,
+    LayoutOverflowError,
+    bbox_text_runs,
+    draw_text_runs,
+    fit_text_to_box,
+    load_fonts_for_overrides,
+    render_compact_ink_aware_layer,
+)
 from .overrides import RenderOverrideEntry, apply_source_preservations
 
 _ALPHA_INK_THRESHOLD = 0
@@ -187,6 +195,9 @@ def _render_text_layer(
     layout: FittedLayout,
     font: object,
     *,
+    primary_font_id: str = "",
+    fonts_by_id: dict[str, Any] | None = None,
+    char_font_overrides: dict[str, str] | None = None,
     fg_rgb: tuple[int, int, int],
     stroke_rgb: tuple[int, int, int] | None,
     stroke_w: int,
@@ -205,6 +216,8 @@ def _render_text_layer(
     planned_lines: list[tuple[str, int, int]] = []
     min_gy0: int | None = None
     max_gy1: int | None = None
+    active_pid = primary_font_id or "__primary__"
+    active_fonts = fonts_by_id if fonts_by_id is not None else {active_pid: font}
 
     for line, line_w in zip(layout.lines, layout.line_widths):
         if alignment == "left":
@@ -215,9 +228,19 @@ def _render_text_layer(
             cur_x = (box_w - line_w) // 2
         planned_lines.append((line, cur_x, cur_y))
         if line:
-            _, gy0, _, gy1 = draw.textbbox((cur_x, cur_y), line, font=font, stroke_width=stroke_w)
-            min_gy0 = gy0 if min_gy0 is None else min(min_gy0, gy0)
-            max_gy1 = gy1 if max_gy1 is None else max(max_gy1, gy1)
+            lbox = bbox_text_runs(
+                draw,
+                (cur_x, cur_y),
+                line,
+                active_pid,
+                active_fonts,
+                char_font_overrides,
+                stroke_width=stroke_w,
+            )
+            if lbox is not None:
+                _, gy0, _, gy1 = lbox
+                min_gy0 = gy0 if min_gy0 is None else min(min_gy0, gy0)
+                max_gy1 = gy1 if max_gy1 is None else max(max_gy1, gy1)
         cur_y += layout.line_height
 
     dy = 0
@@ -231,18 +254,31 @@ def _render_text_layer(
     for line, cur_x, line_y in planned_lines:
         draw_y = line_y + dy
         if line:
-            gx0, gy0, gx1, gy1 = draw.textbbox((cur_x, draw_y), line, font=font, stroke_width=stroke_w)
-            if gx0 < 0 or gy0 < 0 or gx1 > box_w or gy1 > box_h:
-                fits_box = False
-                if overflow_policy == "error":
-                    raise LayoutOverflowError(
-                        f"Actual ink bounds ({gx0},{gy0},{gx1},{gy1}) for '{region_id}' "
-                        f"overflow local box {box_w}x{box_h}."
-                    )
-        draw.text(
+            gbox = bbox_text_runs(
+                draw,
+                (cur_x, draw_y),
+                line,
+                active_pid,
+                active_fonts,
+                char_font_overrides,
+                stroke_width=stroke_w,
+            )
+            if gbox is not None:
+                gx0, gy0, gx1, gy1 = gbox
+                if gx0 < 0 or gy0 < 0 or gx1 > box_w or gy1 > box_h:
+                    fits_box = False
+                    if overflow_policy == "error":
+                        raise LayoutOverflowError(
+                            f"Actual ink bounds ({gx0},{gy0},{gx1},{gy1}) for '{region_id}' "
+                            f"overflow local box {box_w}x{box_h}."
+                        )
+        draw_text_runs(
+            draw,
             (cur_x, draw_y),
             line,
-            font=font,
+            active_pid,
+            active_fonts,
+            char_font_overrides,
             fill=fill_rgba,
             stroke_width=stroke_w,
             stroke_fill=stroke_rgba,
@@ -392,6 +428,7 @@ def _try_render_rect(
     img_w: int,
     img_h: int,
     *,
+    char_font_overrides: dict[str, str] | None = None,
     excl_mask: np.ndarray | None,
     rendered_ink_canvas: np.ndarray | None,
 ) -> tuple[Image.Image, int, int, np.ndarray]:
@@ -412,6 +449,17 @@ def _try_render_rect(
         padding_px=eff_pad,
         stroke_width=stroke_w,
         overflow_policy=cfg.overflow_policy,
+        char_font_overrides=char_font_overrides,
+        verify_sha256=cfg.verify_sha256,
+    )
+    fonts_by_id = load_fonts_for_overrides(
+        font_registry,
+        layout.font_size,
+        selected_font_id,
+        char_font_overrides,
+        weight=cfg.weight,
+        verify_sha256=cfg.verify_sha256,
+        primary_font=font,
     )
     layer, _ = _render_text_layer(
         text_nfc,
@@ -419,6 +467,9 @@ def _try_render_rect(
         bh,
         layout,
         font,
+        primary_font_id=selected_font_id,
+        fonts_by_id=fonts_by_id,
+        char_font_overrides=char_font_overrides,
         fg_rgb=fg_rgb,
         stroke_rgb=stroke_rgb,
         stroke_w=stroke_w,
@@ -555,6 +606,7 @@ def _try_render_compact_rect(
     img_w: int,
     img_h: int,
     *,
+    char_font_overrides: dict[str, str] | None = None,
     excl_mask: np.ndarray | None,
     rendered_ink_canvas: np.ndarray | None,
 ) -> tuple[Image.Image, int, int, np.ndarray] | None:
@@ -577,6 +629,8 @@ def _try_render_compact_rect(
         fg_rgb=fg_rgb,
         stroke_rgb=stroke_rgb,
         alignment=cfg.alignment,
+        char_font_overrides=char_font_overrides,
+        verify_sha256=cfg.verify_sha256,
     )
     if compact is None:
         return None
@@ -709,6 +763,7 @@ def render_page_regions(
     rendered = 0
     compact_fallback_regions: list[str] = []
     expanded_regions: list[dict[str, Any]] = []
+    borrowed_chars_used: set[str] = set()
     margin_k = np.ones((2 * cfg.collision_margin_px + 1, 2 * cfg.collision_margin_px + 1), dtype=np.uint8) if cfg.collision_margin_px > 0 else None
 
     for region in active_regions:
@@ -725,9 +780,11 @@ def render_page_regions(
                 f"Region '{region.region_id}' bbox {region.bbox_xyxy} is outside image bounds {img_w}x{img_h}."
             )
 
-        selected_entry = font_registry.ensure_text_supported(
-            text_nfc, font_id=cfg.font_id, weight=cfg.weight
+        selected_font_id, char_font_overrides, region_borrowed = font_registry.resolve_text_font_plan(
+            text_nfc, font_id=cfg.font_id, weight=cfg.weight, verify_sha256=cfg.verify_sha256
         )
+        if region_borrowed:
+            borrowed_chars_used.update(region_borrowed)
         fg_rgb, stroke_rgb, stroke_w = _pick_colors(region, clean_image=canvas)
         box_w, box_h = x2 - x1, y2 - y1
         self_polys = polys_by_id[region.region_id]
@@ -797,7 +854,7 @@ def render_page_regions(
                 obb_w,
                 obb_h,
                 font_registry,
-                font_id=selected_entry.font_id,
+                font_id=selected_font_id,
                 weight=cfg.weight,
                 preferred_size=region.font_size_hint or max(min_font_size, min(cfg.max_font_size, obb_h // 2)),
                 min_font_size=min_font_size,
@@ -806,6 +863,17 @@ def render_page_regions(
                 padding_px=eff_pad,
                 stroke_width=stroke_w,
                 overflow_policy=cfg.overflow_policy,
+                char_font_overrides=char_font_overrides,
+                verify_sha256=cfg.verify_sha256,
+            )
+            fonts_by_id = load_fonts_for_overrides(
+                font_registry,
+                layout.font_size,
+                selected_font_id,
+                char_font_overrides,
+                weight=cfg.weight,
+                verify_sha256=cfg.verify_sha256,
+                primary_font=font,
             )
             local_layer, _ = _render_text_layer(
                 text_nfc,
@@ -813,6 +881,9 @@ def render_page_regions(
                 obb_h,
                 layout,
                 font,
+                primary_font_id=selected_font_id,
+                fonts_by_id=fonts_by_id,
+                char_font_overrides=char_font_overrides,
                 fg_rgb=fg_rgb,
                 stroke_rgb=stroke_rgb,
                 stroke_w=stroke_w,
@@ -845,8 +916,9 @@ def render_page_regions(
                         for cand_rect in _build_safe_rect_candidates((x1, y1, x2, y2), excl_mask):
                             try:
                                 rot_layer, px, py, ink_mask = _try_render_rect(
-                                    text_nfc, cand_rect, region, selected_entry.font_id, font_registry, cfg, min_font_size,
+                                    text_nfc, cand_rect, region, selected_font_id, font_registry, cfg, min_font_size,
                                     fg_rgb, stroke_rgb, stroke_w, img_w, img_h,
+                                    char_font_overrides=char_font_overrides,
                                     excl_mask=excl_mask, rendered_ink_canvas=rendered_ink_canvas,
                                 )
                                 placed = True
@@ -866,7 +938,7 @@ def render_page_regions(
                 swap_w,
                 swap_h,
                 font_registry,
-                font_id=selected_entry.font_id,
+                font_id=selected_font_id,
                 weight=cfg.weight,
                 preferred_size=region.font_size_hint or max(min_font_size, min(cfg.max_font_size, swap_h // 2)),
                 min_font_size=min_font_size,
@@ -875,6 +947,17 @@ def render_page_regions(
                 padding_px=eff_pad,
                 stroke_width=stroke_w,
                 overflow_policy=cfg.overflow_policy,
+                char_font_overrides=char_font_overrides,
+                verify_sha256=cfg.verify_sha256,
+            )
+            fonts_by_id = load_fonts_for_overrides(
+                font_registry,
+                layout.font_size,
+                selected_font_id,
+                char_font_overrides,
+                weight=cfg.weight,
+                verify_sha256=cfg.verify_sha256,
+                primary_font=font,
             )
             local_layer, _ = _render_text_layer(
                 text_nfc,
@@ -882,6 +965,9 @@ def render_page_regions(
                 swap_h,
                 layout,
                 font,
+                primary_font_id=selected_font_id,
+                fonts_by_id=fonts_by_id,
+                char_font_overrides=char_font_overrides,
                 fg_rgb=fg_rgb,
                 stroke_rgb=stroke_rgb,
                 stroke_w=stroke_w,
@@ -917,8 +1003,9 @@ def render_page_regions(
             for cand_rect in candidates:
                 try:
                     placed_res = _try_render_rect(
-                        text_nfc, cand_rect, region, selected_entry.font_id, font_registry, cfg, min_font_size,
+                        text_nfc, cand_rect, region, selected_font_id, font_registry, cfg, min_font_size,
                         fg_rgb, stroke_rgb, stroke_w, img_w, img_h,
+                        char_font_overrides=char_font_overrides,
                         excl_mask=excl_mask, rendered_ink_canvas=rendered_ink_canvas,
                     )
                     break
@@ -927,8 +1014,9 @@ def render_page_regions(
             if placed_res is None:
                 for cand_rect in candidates:
                     cres = _try_render_compact_rect(
-                        text_nfc, cand_rect, region, selected_entry.font_id, font_registry, cfg, min_font_size,
+                        text_nfc, cand_rect, region, selected_font_id, font_registry, cfg, min_font_size,
                         fg_rgb, stroke_rgb, stroke_w, img_w, img_h,
+                        char_font_overrides=char_font_overrides,
                         excl_mask=excl_mask, rendered_ink_canvas=rendered_ink_canvas,
                     )
                     if cres is not None:
@@ -946,15 +1034,17 @@ def render_page_regions(
         else:
             try:
                 layer_to_paste, px, py, ink_mask = _try_render_rect(
-                    text_nfc, (x1, y1, x2, y2), region, selected_entry.font_id, font_registry, cfg, min_font_size,
+                    text_nfc, (x1, y1, x2, y2), region, selected_font_id, font_registry, cfg, min_font_size,
                     fg_rgb, stroke_rgb, stroke_w, img_w, img_h,
+                    char_font_overrides=char_font_overrides,
                     excl_mask=excl_mask, rendered_ink_canvas=rendered_ink_canvas,
                 )
             except LayoutOverflowError as std_exc:
                 # TR-07 A1: Compact ink-aware fit inside original box (keeping min_font_size unchanged).
                 cres = _try_render_compact_rect(
-                    text_nfc, (x1, y1, x2, y2), region, selected_entry.font_id, font_registry, cfg, min_font_size,
+                    text_nfc, (x1, y1, x2, y2), region, selected_font_id, font_registry, cfg, min_font_size,
                     fg_rgb, stroke_rgb, stroke_w, img_w, img_h,
+                    char_font_overrides=char_font_overrides,
                     excl_mask=excl_mask, rendered_ink_canvas=rendered_ink_canvas,
                 )
                 if cres is not None:
@@ -987,16 +1077,18 @@ def render_page_regions(
                     for er in exp_cands:
                         try:
                             placed_exp = _try_render_rect(
-                                text_nfc, er, region, selected_entry.font_id, font_registry, cfg, min_font_size,
+                                text_nfc, er, region, selected_font_id, font_registry, cfg, min_font_size,
                                 fg_rgb, stroke_rgb, stroke_w, img_w, img_h,
+                                char_font_overrides=char_font_overrides,
                                 excl_mask=excl_mask, rendered_ink_canvas=rendered_ink_canvas,
                             )
                             used_rect = er
                             break
                         except LayoutOverflowError:
                             ecres = _try_render_compact_rect(
-                                text_nfc, er, region, selected_entry.font_id, font_registry, cfg, min_font_size,
+                                text_nfc, er, region, selected_font_id, font_registry, cfg, min_font_size,
                                 fg_rgb, stroke_rgb, stroke_w, img_w, img_h,
+                                char_font_overrides=char_font_overrides,
                                 excl_mask=excl_mask, rendered_ink_canvas=rendered_ink_canvas,
                             )
                             if ecres is not None:
@@ -1040,6 +1132,9 @@ def render_page_regions(
         render_meta_out.setdefault("preserved_source_regions", []).extend(preserved_audit)
         render_meta_out.setdefault("compact_fallback_regions", []).extend(compact_fallback_regions)
         render_meta_out.setdefault("expanded_regions", []).extend(expanded_regions)
+        if borrowed_chars_used:
+            merged_borrowed = set(render_meta_out.get("font_borrowed_chars", [])) | borrowed_chars_used
+            render_meta_out["font_borrowed_chars"] = sorted(merged_borrowed)
 
     return canvas, rendered
 

@@ -12,7 +12,7 @@ Tài liệu ngắn gọn nêu các ranh giới bắt buộc, lệnh chuẩn và 
   - `src/kannimy/vision/regions.py`
   - `src/kannimy/providers/gpu/registry.py`, `src/kannimy/providers/gpu/base.py`
 - Toàn bộ thư mục `chapters/` trong dữ liệu truyện và các output namespace đã chốt.
-- **Cô lập crawler:** `tools/kannimy-crawler/` tuyệt đối không import `kannimy.*` hay `kannan.*`; không bundle binary `AGPL-3.0` (`manga-downloader`) vào repo.
+- **Cô lập crawler:** `tools/kannimy-crawler/` tuyệt đối không import `kannimy.*`; không bundle binary `AGPL-3.0` (`manga-downloader`) vào repo.
 - **Bảo mật & chống bot:** không đọc/in/upload `.env` hoặc secrets; không bao giờ vượt CAPTCHA/Cloudflare/challenge gate.
 - **GPU cloud:** phải xin xác nhận trước khi chạy `vision --provider modal` (trả phí) hoặc `--provider kaggle` (quota GPU). `resume` chỉ chạy CPU.
 - **File gốc bắt buộc giữ ở root:** `LICENSE`, `THIRD_PARTY_NOTICES.md` (được tham chiếu trực tiếp bởi `kaggle_provider.py`, `modal_worker.py` và `test_m1_foundation.py`).
@@ -36,6 +36,7 @@ python -m pytest tools/kannimy-crawler/tests -v
 - Chỉ cào / kiểm tra / liệt kê chapter: `.agents/skills/kannimy-crawl-flow/SKILL.md`
 - Đánh giá độ đầy đủ kỹ thuật, cover, metadata & lore trước khi dịch: `.agents/skills/kannimy-series-check/SKILL.md`
 - Chỉ dịch & render trên folder truyện đã có: `.agents/skills/kannimy-translate-flow/SKILL.md`
+- Thêm, kiểm tra, chuyển đổi, đặt lại hoặc gỡ font tùy chỉnh `.ttf`/`.otf`: `.agents/skills/kannimy-add-text-font/SKILL.md`
 - Đầu cuối từ URL → ảnh dịch tiếng Việt: `.agents/skills/kannimy-use/SKILL.md`
 - Hướng dẫn người dùng cuối (chỉ kích hoạt khi gõ `/kannimy-user-guide`): `.agents/skills/kannimy-user-guide/SKILL.md`
 
@@ -52,3 +53,4 @@ python -m pytest tools/kannimy-crawler/tests -v
 
 - Ngôn ngữ nguồn v1: `JPN`, `CHS`, `CHT`, `ENG`, `KOR` → `VIN`; hiện mới live-test GPU trên `ENG` và `KOR` (`JPN`/`CHS`/`CHT` mới có unit test).
 - `manga-downloader` không trả `cover_url`/`authors` trong `list --json` (hoàn tất với `warnings`); `comix.li` có thể mở cửa sổ Chrome để vượt bước kiểm tra của site.
+- `codex_cli` (`kannimy translate`) đã kiểm chứng bằng fixture subprocess và lệnh không suy luận (`--version`/`exec --help`); live model inference chưa chạy. Nhánh cleanup POSIX mới kiểm tra qua mock trên Windows.

@@ -36,6 +36,8 @@ class LocalAgentAdapter(ABC):
         lore_text: str = "",
         glossary: dict[str, str] | None = None,
         output_ns: str | None = None,
+        continuity_summary: str = "",
+        continuity_provenance: dict | None = None,
     ) -> list[TranslationRequest]:
         """Prepare ordered translation chunk request(s) under output/<chapter_id>/[ns/]handoff/."""
 
@@ -48,5 +50,6 @@ class LocalAgentAdapter(ABC):
         *,
         request_id: str | None = None,
         output_ns: str | None = None,
+        replace: bool = False,
     ) -> TranslationResponse:
         """Strictly validate and persist a chunk response."""

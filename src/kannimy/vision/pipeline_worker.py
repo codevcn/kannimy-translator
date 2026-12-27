@@ -16,7 +16,8 @@ import numpy as np
 from PIL import Image
 
 from .. import UPSTREAM_COMMIT
-from ..config import find_project_root, load_toml_config
+from ..config import load_toml_config
+from ..resources import resolve_resource_path
 from ..contracts import PageVisionResult, ReadingDirection, RegionRecord, RegionsArtifact
 from ..workspace import _is_reparse_point, compute_sha256, ensure_within_dir
 from .detection import run_detection
@@ -40,7 +41,7 @@ LamaFn = Callable[[np.ndarray, np.ndarray, Any, str], Awaitable[np.ndarray]]
 
 def load_flat_bg_config_from_toml(config_path: str | Path | None = None) -> FlatBgConfig:
     """Load actual [flat_background] thresholds from configs/default.toml (T1-B04)."""
-    path = Path(config_path) if config_path else find_project_root() / "configs" / "default.toml"
+    path = Path(config_path) if config_path else resolve_resource_path("configs", "default.toml")
     if not path.is_file():
         return FlatBgConfig()
     raw = load_toml_config(path).get("flat_background", {})

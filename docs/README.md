@@ -1,6 +1,6 @@
 # Mục lục Tài liệu (`docs/`)
 
-Cấu trúc tài liệu 2 lớp theo [project-docs-organization](../.agents/skills/project-docs-organization/SKILL.md), tách rõ **tài liệu sống** (sự thật hiện hành) và **tài liệu lưu trữ lịch sử**.
+Cấu trúc tài liệu 2 lớp theo chuẩn `project-docs-organization`, tách rõ **tài liệu sống** (sự thật hiện hành) và **tài liệu lưu trữ lịch sử**.
 
 ## 1. Tài liệu sống (Living Documentation — Source of Truth)
 
@@ -13,7 +13,7 @@ Cấu trúc tài liệu 2 lớp theo [project-docs-organization](../.agents/skil
 
 | Tài liệu | Phạm vi |
 | :--- | :--- |
-| [translation-pipeline.md](./features/translation-pipeline.md) | Pipeline dịch & render tiếng Việt (`validate` → `vision` → `prepare` → `submit` → `resume` → `status`), cấu hình GPU, font, handoff và OCR |
+| [translation-pipeline.md](./features/translation-pipeline.md) | Pipeline dịch & render tiếng Việt (`validate`, `status`, `vision`, `reuse-vision`, `prepare`, `submit`, `translate`, `resume`, `kaggle-collect`, `continuity-export`, `fonts`), cấu hình GPU, font tùy chỉnh, handoff, continuity nhiều chapter và OCR/detection |
 | [crawler.md](./features/crawler.md) | Crawler đa nguồn độc lập (`mangadex`, `webtoons`, `comix`), hợp đồng provider, exit codes, guard bảo mật và ranh giới `AGPL-3.0` |
 
 ### Quyết định kiến trúc (`docs/decisions/`)
@@ -29,13 +29,14 @@ Xem bảng chỉ mục và template tại [decisions/README.md](./decisions/READ
 ### Tài liệu cục bộ giữ nguyên vị trí (Package-local & Tool-required)
 
 - [../tools/kannimy-crawler/README.md](../tools/kannimy-crawler/README.md) — README gói crawler độc lập
-- [../assets/vi_pack/README.md](../assets/vi_pack/README.md) — Danh mục, SHA-256 và nguồn gốc gói tri thức tiếng Việt (`MIT`)
+- [../assets/vi_pack/README.md](../assets/vi_pack/README.md) — Danh mục và SHA-256 gói tri thức tiếng Việt
 - Project Skills (`.agents/skills/`):
-  - [kannimy-crawl-flow](../.agents/skills/kannimy-crawl-flow/SKILL.md) (`v2.1.0`) — luồng cào truyện đa nguồn
-  - [kannimy-series-check](../.agents/skills/kannimy-series-check/SKILL.md) (`v1.1.0`) — kiểm tra độ đầy đủ kỹ thuật, cover, metadata & lore trước khi dịch
-  - [kannimy-translate-flow](../.agents/skills/kannimy-translate-flow/SKILL.md) (`v1.0.1`) — luồng dịch & render sau khi có folder truyện
-  - [kannimy-use](../.agents/skills/kannimy-use/SKILL.md) (`v1.0.1`) — orchestrator đầu cuối (crawl → translate)
-  - [kannimy-user-guide](../.agents/skills/kannimy-user-guide/SKILL.md) (`v1.0.0`) — cẩm nang hướng dẫn người dùng cuối (non-tech) & vai trò từng skill
+  - [kannimy-crawl-flow](../.agents/skills/kannimy-crawl-flow/SKILL.md) (`v2.2.0`) — luồng cào truyện đa nguồn
+  - [kannimy-series-check](../.agents/skills/kannimy-series-check/SKILL.md) (`v1.2.0`) — kiểm tra độ đầy đủ kỹ thuật, cover, metadata & lore trước khi dịch
+  - [kannimy-translate-flow](../.agents/skills/kannimy-translate-flow/SKILL.md) (`v1.1.0`) — luồng dịch & render sau khi có folder truyện
+  - [kannimy-add-text-font](../.agents/skills/kannimy-add-text-font/SKILL.md) (`v1.1.0`) — thêm/kiểm tra/đổi/xóa font tùy chỉnh `.ttf`/`.otf` cho người dùng (văn phong non-tech)
+  - [kannimy-use](../.agents/skills/kannimy-use/SKILL.md) (`v1.1.0`) — orchestrator đầu cuối (crawl → translate, đơn hoặc nhiều chapter)
+  - [kannimy-user-guide](../.agents/skills/kannimy-user-guide/SKILL.md) (`v1.2.0`) — cẩm nang hướng dẫn người dùng cuối (non-tech) & vai trò từng skill
 
 ## 2. Tài liệu lưu trữ lịch sử (`docs/archive/` — Reference Only)
 

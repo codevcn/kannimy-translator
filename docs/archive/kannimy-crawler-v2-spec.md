@@ -8,7 +8,7 @@
 
 - **Ngày chốt:** `2026-12-26`
 - **Phản biện kiến trúc:** ChatGPT Web (`ARCH-CONSULT-CRAWLER-V1`, `APPROVED FOR IMPLEMENTATION` kèm các điều chỉnh đã tích hợp đầy đủ bên dưới)
-- **Phạm vi:** `tools/kannimy-crawler` (độc lập, Python `>=3.12`, `GPL-3.0-only`, zero import `kannimy.*`/`kannan.*`) và `.agents/skills/kannimy-crawl-flow/`. Không sửa engine dịch (`src/kannimy/*`, `upstream/manga-image-translator/`).
+- **Phạm vi:** `tools/kannimy-crawler` (độc lập, Python `>=3.12`, `GPL-3.0-only`, zero import `kannimy.*`) và `.agents/skills/kannimy-crawl-flow/`. Không sửa engine dịch (`src/kannimy/*`, `upstream/manga-image-translator/`).
 
 ---
 
@@ -106,7 +106,7 @@ CrawlerProvider (1 base contract duy nhất — chưa tách UrlPlanProvider/Stag
 
 | ID | Tiêu chí nghiệm thu |
 |---|---|
-| **C1** | Crawler độc lập, zero import `kannimy.*`/`kannan.*`, không bundle binary `AGPL-3.0`, không sửa engine dịch |
+| **C1** | Crawler độc lập, zero import `kannimy.*`, không bundle binary `AGPL-3.0`, không sửa engine dịch |
 | **C2** | Provider contracts, URL routing, capabilities và MangaDex backward compatibility |
 | **C3** | Shared backend an toàn, binary resolution, timeout, process cleanup và typed errors |
 | **C4** | Chapter identity chính xác, không chọn nhầm nhóm dịch hoặc ghi đè chapter |

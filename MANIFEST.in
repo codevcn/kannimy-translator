@@ -1,0 +1,7 @@
+include LICENSE
+include THIRD_PARTY_NOTICES.md
+include setup.py
+recursive-include configs *.toml *.json
+recursive-include assets/fonts *
+recursive-include assets/vi_pack *
+global-exclude __pycache__ *.py[cod]

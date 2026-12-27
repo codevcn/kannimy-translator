@@ -10,14 +10,14 @@ Máy local là Windows CPU-only (iGPU tích hợp, không eGPU), không phù h�
 ## Decision
 
 - Bám theo luồng xử lý thị giác của `upstream/manga-image-translator/` (pin tại commit `35bb0de1effe55e795188c072655808dad1b14c7`, giữ nguyên không sửa upstream).
-- Đóng gói riêng tri thức & quy tắc tiếng Việt `MIT` tại `assets/vi_pack/` (`master_vi_rules.md` §1–20, `native_vi_phrasing.md`), gộp một chiều vào repo `GPL-3.0-only`.
+- Đóng gói riêng tri thức & quy tắc tiếng Việt tại `assets/vi_pack/` (`master_vi_rules.md` §1–20, `native_vi_phrasing.md`).
 - Gộp `Detect + OCR + Inpaint` (lọc nền phẳng bằng OpenCV trước, vùng phức tạp sang `lama_large_512px`) vào 1 lượt GPU xuất `clean/` + `regions.json` có `region_id` ổn định (`p001-r001`...).
 - Tách phần dịch sang Local AI Agent (`local_agent/adapters/antigravity_handoff.py`) dùng file-handoff JSON tuần tự + `strict_validator.py` (ánh xạ 1-to-1 theo `region_id`, cấm prose rác/lệch index).
 - Render tiếng Việt hoàn toàn trên CPU local (`Be Vietnam Pro`, `SIL OFL 1.1`), giữ `chapters/` bất biến.
 
 ## Alternatives Considered
 
-- **Mang nguyên kiến trúc `ComicIR` / DAG cache / MCP server từ `kannan-translator`:** Quá phức tạp, trái mục tiêu bám gọn luồng `manga-image-translator`.
+- **Mang nguyên kiến trúc `ComicIR` / DAG cache / MCP server:** Quá phức tạp, trái mục tiêu bám gọn luồng `manga-image-translator`.
 - **Chạy LLM dịch trực tiếp trên GPU cloud:** Tốn thêm chi phí GPU/VRAM và cold start; tách sang local agent giúp GPU tắt ngay sau khi inpaint xong.
 - **Dùng `--save-text`/`--load-text` gốc của upstream:** Thiếu ID ổn định, rủi ro lệch dòng nghiêm trọng.
 

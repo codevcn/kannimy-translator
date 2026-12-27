@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "kannimy"
 version = "0.2.0"
-description = "Vietnamese comic localization pipeline built on manga-image-translator, Kannan Vietnamese pack, and local AI agent handoff."
+description = "Vietnamese comic localization pipeline built on manga-image-translator, Vietnamese localization pack, and local AI agent handoff."
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "GPL-3.0-only" }
@@ -32,6 +32,9 @@ dev = [
 
 [project.scripts]
 kannimy = "kannimy.cli:main"
+
+[tool.setuptools]
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

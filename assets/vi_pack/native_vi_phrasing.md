@@ -1,5 +1,5 @@
-# KANNAN TRANSLATOR — NATIVE VIETNAMESE PHRASING KNOWLEDGE BASE
-Version: kannan-native-vi-knowledge/v1.0
+# KANNIMY — NATIVE VIETNAMESE PHRASING KNOWLEDGE BASE
+Version: kannimy-native-vi-knowledge/v1.0
 Target Language: vi
 Status: CANONICAL
 

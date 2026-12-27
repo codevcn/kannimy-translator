@@ -1,6 +1,5 @@
 # KANNIMY — MASTER VIETNAMESE COMIC LOCALIZATION RULES
-Version: kannimy-vi-rules/v1.0 (derived from kannan-translation-master/v1.0, sections 1–20)
-Source SHA-256: 1246701AE521DC6A3AAFF646DC656B5ED46B5F4AD3096961BC348AC919D38813
+Version: kannimy-vi-rules/v1.0
 Component: Local Agent Vietnamese Localization Pack
 Status: CANONICAL
 

@@ -58,13 +58,6 @@ def test_c5_models_lock_and_checkpoint_sha_verify(tmp_path: Path):
         build_upstream_vision_config(inpainting_precision="fp16", inpainter="lama_large")
 
 
-def test_c5_zero_kannan_imports_in_vision_modules():
-    vision_dir = Path("src/kannimy/vision")
-    for py_file in vision_dir.glob("*.py"):
-        src = py_file.read_text(encoding="utf-8")
-        assert "from kannan" not in src and "import kannan" not in src, py_file
-
-
 def test_c6_deterministic_rtl_ltr_and_region_ids():
     cands = [
         RawRegionCandidate(bbox_xyxy=(50, 50, 150, 120), polygons=[[[50, 50], [150, 50], [150, 120], [50, 120]]], source_text="Left top"),

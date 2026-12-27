@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import NamedTuple
 
-from ...config import find_project_root
+from ...resources import resolve_resource_path
 from .models import KnowledgeBaseMetadata, KnowledgeEntry, KnowledgeStatus
 
 ENTRY_HEADER_PATTERN = re.compile(r"^##\s+(VI-[A-Z0-9_\-]+)\s*(?:—|-)?\s*(.*?)$", re.MULTILINE)
@@ -15,7 +15,7 @@ ENTRY_HEADER_PATTERN = re.compile(r"^##\s+(VI-[A-Z0-9_\-]+)\s*(?:—|-)?\s*(.*?)
 
 def _default_kb_path() -> Path:
     try:
-        return find_project_root() / "assets" / "vi_pack" / "native_vi_phrasing.md"
+        return resolve_resource_path("assets", "vi_pack", "native_vi_phrasing.md")
     except FileNotFoundError:
         return Path("assets/vi_pack/native_vi_phrasing.md")
 

@@ -81,7 +81,7 @@ def test_crawl_options_and_plan():
 
 
 def test_import_fence_isolation():
-    """Ensure kannimy_crawler imports neither kannan.* nor kannimy.*."""
+    """Ensure kannimy_crawler does not import kannimy.*."""
     env = os.environ.copy()
     tool_src = str(__file__)
     from pathlib import Path
@@ -93,7 +93,7 @@ def test_import_fence_isolation():
             "-c",
             (
                 "import sys, kannimy_crawler; "
-                "bad = [m for m in sys.modules if m == 'kannan' or m.startswith('kannan.') or m == 'kannimy' or m.startswith('kannimy.')]; "
+                "bad = [m for m in sys.modules if m == 'kannimy' or m.startswith('kannimy.')]; "
                 "assert not bad, f'Import fence violation: {bad}'; "
                 "print('ISOLATION_OK')"
             ),

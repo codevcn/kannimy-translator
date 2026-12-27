@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ...config import build_provider_env, find_project_root, load_toml_config, redact_secrets
+from ...resources import resolve_resource_path
 from ...contracts import PageVisionResult, RegionRecord, RegionsArtifact
 from ...vision.regions import stamp_artifact_sha256, verify_artifact_integrity
 from ...workspace import (
@@ -38,7 +39,7 @@ from .base import (
     verify_artifact_matches_request,
 )
 
-FORBIDDEN_APP_NAMES = frozenset({"kannan-vision", "jizura-forced-alignment"})
+FORBIDDEN_APP_NAMES = frozenset({"jizura-forced-alignment"})
 DEFAULT_MAX_BATCH_PAGES = 24
 DEFAULT_MAX_BATCH_BYTES = 41943040  # 40 MiB input payload cap per RPC batch
 
@@ -335,7 +336,7 @@ class ModalGpuProvider(GpuVisionProvider):
         config_path: str | Path | None = None,
         runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
     ) -> None:
-        cfg_file = Path(config_path) if config_path else find_project_root() / "configs" / "modal.toml"
+        cfg_file = Path(config_path) if config_path else resolve_resource_path("configs", "modal.toml")
         self._cfg = load_toml_config(cfg_file)
         app_name = str(self._cfg["provider"]["app_name"]).strip()
         if app_name in FORBIDDEN_APP_NAMES:

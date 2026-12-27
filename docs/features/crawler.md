@@ -5,7 +5,7 @@
 
 ## 1. Hành vi hiện hành
 
-- Công cụ độc lập (`GPL-3.0-only`, zero import `kannimy.*` hay `kannan.*`) nhận đầu vào URL truyện/chapter thống nhất và xuất cùng một cấu trúc thư mục `kannimy-series/1.0` & `kannimy-chapter/1.0` (`cover.<ext>` khi có, `series.json`, `lore.txt` không ghi đè, `chapters/chapter_XX/chapter.json` + ảnh đã xác minh Pillow/SHA-256, `output/`).
+- Công cụ độc lập (`GPL-3.0-only`, zero import `kannimy.*`) nhận đầu vào URL truyện/chapter thống nhất và xuất cùng một cấu trúc thư mục `kannimy-series/1.0` & `kannimy-chapter/1.0` (`cover.<ext>` khi có, `series.json`, `lore.txt` không ghi đè, `chapters/chapter_XX/chapter.json` + ảnh đã xác minh Pillow/SHA-256, `output/`).
 - **3 provider đã triển khai:**
 
 | `provider_id` | Website | Backend / Chế độ | Ưu tiên | Hướng đọc mặc định |

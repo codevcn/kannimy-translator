@@ -11,10 +11,9 @@
   - Note: verify upstream/checkpoint license terms individually prior to any public redistribution.
 
 ## 2. Vietnamese Localization Pack (`assets/vi_pack/`)
-- **Source:** extracted from `kannan-translator` (`MIT` license)
-- **Rules version:** `kannimy-vi-rules/v1.0` (§1–20; §21–22 stripped)
+- **Rules version:** `kannimy-vi-rules/v1.0` (§1–20)
 - **Knowledge Base:** `native_vi_phrasing.md` (30 `VI-*` rules)
-- **Reference Python modules:** adapted cleanly without `ComicIR` or Kannan runtime dependencies.
+- **License:** `GPL-3.0-only` (bundled with `kannimy-translator`, zero external runtime dependencies).
 
 ## 3. Fonts (`assets/fonts/`)
 - **Default font:** `Be Vietnam Pro` — **SIL Open Font License 1.1 (OFL-1.1)**

@@ -16,9 +16,9 @@ Hệ thống cào và dịch truyện tranh sang **tiếng Việt (`VIN`)** ch�
    - Bám theo `zyddnys/manga-image-translator` (pin tại commit `35bb0de1effe55e795188c072655808dad1b14c7`).
    - Gộp Detection + OCR + xử lý nền phẳng bằng OpenCV / `lama_large_512px` trong 1 lượt GPU (`--provider modal` với L4 `bf16` hoặc `--provider kaggle` với T4 `fp32`; `--provider mock` cho kiểm thử offline).
 3. **Dịch tiếng Việt qua Local AI Agent & render CPU** (`src/kannimy/local_agent/`, `src/kannimy/rendering/`, `assets/vi_pack/`):
-   - Quy tắc dịch tiếng Việt và tri thức `VI-*` chuyển thể từ `kannan-translator` (`MIT`).
-   - Chia chunk tuần tự với `antigravity_handoff` và kiểm tra ánh xạ 1-to-1 nghiêm ngặt theo `region_id` (`kannimy-translation-response/1.0`).
-   - Render bằng `Be Vietnam Pro` (`SIL OFL 1.1`, dễ thay qua [assets/fonts/registry.json](./assets/fonts/registry.json)), hỗ trợ chữ dọc 90° và xuất ảnh đối chiếu 3 cột (`--compare`).
+   - Quy tắc dịch tiếng Việt (`master_vi_rules.md`) và tri thức `VI-*` (`native_vi_phrasing.md`).
+   - Chia chunk tuần tự với `antigravity_handoff` hoặc dịch tự động qua AI CLI ngoài (`kannimy translate` với `generic_cmd` / preset `codex_cli`, không nạp `.env`), kiểm tra ánh xạ 1-to-1 nghiêm ngặt theo `region_id` (`kannimy-translation-response/1.0`).
+   - Render bằng `Be Vietnam Pro` (`SIL OFL 1.1`, luôn giữ làm font dự phòng an toàn không thể xóa/ghi đè qua CLI; có thể thay qua [assets/fonts/registry.json](./assets/fonts/registry.json) hoặc thêm font `.ttf`/`.otf` tĩnh cá nhân bằng `kannimy fonts`, tự mượn tối đa nhóm 7 dấu câu hiếm `… — – “ ” ‘ ’` từ `Be Vietnam Pro` nếu thiếu), hỗ trợ chữ dọc 90° và xuất ảnh đối chiếu 3 cột (`--compare`).
 
 ## Yêu cầu môi trường
 
@@ -34,6 +34,10 @@ Từ thư mục gốc repo (Windows PowerShell 5.1):
 ```powershell
 # Cài các gói local theo bản lock (không cần torch)
 python -m pip install -r requirements\local.lock.txt
+
+# Tùy chọn: cài cô lập 2 lệnh CLI (kannimy v0.2.0 & kannimy-crawler v0.1.0) bằng uv
+uv tool install --editable .
+uv tool install --editable .\tools\kannimy-crawler
 ```
 
 Nếu dùng cloud GPU cho bước `vision`:
@@ -91,12 +95,13 @@ try {
 ```
 
 - **`chapters/` là bất biến:** mọi artifact tạm, `input_snapshot.json`, `regions.json`, `clean/`, `handoff/`, `translated/`, `compare/` và `test_report.json` đều ghi trong `output/`.
-- **`resume` chỉ chạy CPU:** đọc artifact đã lưu và render lại, không bao giờ kích hoạt lại GPU.
-- Dùng **AI Agent** trực tiếp qua 5 project skills trong `.agents/skills/`:
+- **`resume` chỉ chạy CPU:** đọc artifact đã lưu và render lại, không bao giờ kích hoạt lại GPU. Hỗ trợ nối tiếp nhiều chapter (`continuity-export` / `--continuity`), tái sử dụng artifact vision không tốn GPU (`reuse-vision`), dịch tự động qua AI CLI ngoài (`translate`, thêm `--dry-run` để xem trước) và quản lý font cá nhân `.ttf`/`.otf` (`fonts list|verify|add|use|reset|remove`, lưu ngoài repo) — xem [docs/features/translation-pipeline.md](./docs/features/translation-pipeline.md).
+- Dùng **AI Agent** trực tiếp qua 6 project skills trong `.agents/skills/`:
   - [kannimy-crawl-flow](./.agents/skills/kannimy-crawl-flow/SKILL.md) — chỉ cào / liệt kê / kiểm tra URL truyện.
   - [kannimy-series-check](./.agents/skills/kannimy-series-check/SKILL.md) — kiểm tra độ đầy đủ kỹ thuật, ảnh bìa, metadata & ghi chú bối cảnh trước khi dịch.
   - [kannimy-translate-flow](./.agents/skills/kannimy-translate-flow/SKILL.md) — chỉ dịch & render trên folder truyện đã có.
-  - [kannimy-use](./.agents/skills/kannimy-use/SKILL.md) — chạy đầu cuối từ URL truyện tới ảnh tiếng Việt.
+  - [kannimy-add-text-font](./.agents/skills/kannimy-add-text-font/SKILL.md) — thêm, kiểm tra, chuyển đổi, đặt lại hoặc gỡ font chữ `.ttf`/`.otf` cá nhân.
+  - [kannimy-use](./.agents/skills/kannimy-use/SKILL.md) — chạy đầu cuối từ URL truyện tới ảnh tiếng Việt (đơn hoặc nhiều chapter).
   - [kannimy-user-guide](./.agents/skills/kannimy-user-guide/SKILL.md) — hướng dẫn sử dụng dành cho người dùng cuối (chỉ chạy khi gọi `/kannimy-user-guide`).
 
 ## Cấu trúc thư mục
@@ -104,12 +109,12 @@ try {
 ```text
 kannimy-translator/
 ├── src/kannimy/             # Engine dịch, vision bridge, local_agent, renderer, CLI
-├── tools/kannimy-crawler/   # Crawler đa nguồn độc lập (zero import kannimy.*/kannan.*)
+├── tools/kannimy-crawler/   # Crawler đa nguồn độc lập (zero import kannimy.*)
 ├── workers/                 # Entrypoint GPU cloud (modal_worker.py, kaggle_worker.py)
 ├── assets/
 │   ├── branding/            # Logo chính thức (Concept G), biến thể light/dark, SVG, OG & tokens
 │   ├── fonts/               # Be Vietnam Pro (SIL OFL 1.1) & registry.json
-│   └── vi_pack/             # Quy tắc & tri thức dịch tiếng Việt (MIT)
+│   └── vi_pack/             # Quy tắc & tri thức dịch tiếng Việt
 ├── configs/                 # default.toml, modal.toml, kaggle.toml, models.lock.json
 ├── requirements/            # local.lock.txt, modal.lock.txt, kaggle.lock.txt
 ├── tests/                   # Unit tests cho engine dịch
@@ -144,5 +149,5 @@ try { python -m pytest tools/kannimy-crawler/tests -v } finally { $env:PYTHONPAT
 
 - **Mục lục tài liệu:** [docs/README.md](./docs/README.md) · **Quy tắc AI Agent:** [AGENTS.md](./AGENTS.md) · **Roadmap:** [docs/roadmap.md](./docs/roadmap.md)
 - **Đặc tả sống:** [translation-pipeline.md](./docs/features/translation-pipeline.md) · [crawler.md](./docs/features/crawler.md) · [external-services.md](./docs/specs/external-services.md) · **ADRs:** [docs/decisions/README.md](./docs/decisions/README.md)
-- **Giấy phép dự án:** `GPL-3.0-only` (theo [LICENSE](./LICENSE), [pyproject.toml](./pyproject.toml) và [tools/kannimy-crawler/pyproject.toml](./tools/kannimy-crawler/pyproject.toml); toàn văn `GPL-3.0` tham chiếu tại `upstream/manga-image-translator/LICENSE`).
-- **Nguồn gốc & giấy phép thành phần thứ ba:** xem [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) (`assets/vi_pack/` là `MIT`, font `Be Vietnam Pro` là `SIL OFL 1.1`, binary ngoài `manga-downloader` là `AGPL-3.0` và không được bundle trong repo).
+- **Giấy phép dự án:** `GPL-3.0-only` (toàn văn FSF `GPL-3.0` tại [LICENSE](./LICENSE), khớp [pyproject.toml](./pyproject.toml) và [tools/kannimy-crawler/pyproject.toml](./tools/kannimy-crawler/pyproject.toml)).
+- **Nguồn gốc & giấy phép thành phần thứ ba:** xem [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) (font `Be Vietnam Pro` là `SIL OFL 1.1`, binary ngoài `manga-downloader` là `AGPL-3.0` và không được bundle trong repo).

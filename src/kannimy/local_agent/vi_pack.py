@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..config import find_project_root
+from ..resources import resolve_resource_path
 from .knowledge.models import KnowledgeEntry, KnowledgeStatus
 from .knowledge.retriever import NativeViKnowledgeRetriever
 
@@ -27,7 +27,7 @@ def load_master_vi_rules(custom_path: str | Path | None = None) -> MasterRules:
     if custom_path is not None:
         selected = Path(custom_path)
     else:
-        selected = find_project_root() / "assets" / "vi_pack" / "master_vi_rules.md"
+        selected = resolve_resource_path("assets", "vi_pack", "master_vi_rules.md")
 
     if not selected.is_file():
         raise FileNotFoundError(f"Master Vietnamese rules file not found: {selected}")
@@ -36,7 +36,7 @@ def load_master_vi_rules(custom_path: str | Path | None = None) -> MasterRules:
     text = raw.decode("utf-8")
     digest = hashlib.sha256(raw).hexdigest()
 
-    # Guard against accidentally loading master_v1_original.md with §21-22 Kannan schema.
+    # Guard against accidentally loading legacy rules containing forbidden sections §21-22.
     if re.search(r"^###\s+2[12]\.", text, flags=re.MULTILINE):
         raise ValueError(
             f"Master rules file {selected} contains forbidden sections §21-22 (use master_vi_rules.md)."

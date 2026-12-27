@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from kannimy.config import find_project_root
 from kannimy.contracts import RegionRecord
 from kannimy.local_agent.characters import (
     PronounRelationshipRegistry,
@@ -20,8 +19,7 @@ from kannimy.local_agent.knowledge.retriever import NativeViKnowledgeRetriever
 from kannimy.local_agent.vi_pack import load_master_vi_rules, load_vi_pack
 
 
-def test_c10_master_vi_rules_and_rejects_original_21_22():
-    root = find_project_root()
+def test_c10_master_vi_rules_and_rejects_forbidden_21_22(tmp_path: Path):
     rules = load_master_vi_rules()
     assert "kannimy-vi-rules/v1.0" in rules.rules_version
     assert len(rules.rules_sha256) == 64
@@ -30,11 +28,11 @@ def test_c10_master_vi_rules_and_rejects_original_21_22():
     assert "### 21." not in rules.rules_text
     assert "### 22." not in rules.rules_text
 
-    # Guard prevents loading master_v1_original.md (§21-22)
-    orig = root / "assets" / "vi_pack" / "master_v1_original.md"
-    if orig.is_file():
-        with pytest.raises(ValueError, match="forbidden sections"):
-            load_master_vi_rules(orig)
+    # Guard prevents loading rules files containing forbidden sections §21-22
+    forbidden = tmp_path / "forbidden_rules.md"
+    forbidden.write_text(rules.rules_text + "\n\n### 21. LEGACY SCHEMA\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="forbidden sections"):
+        load_master_vi_rules(forbidden)
 
 
 def test_c10_kb_all_five_runtime_states_and_safe_fallback(tmp_path: Path):

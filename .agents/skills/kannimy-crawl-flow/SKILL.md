@@ -31,7 +31,7 @@ For external CLI setup (`KANNIMY_MANGA_DOWNLOADER_BIN`, `PATH`, `AGPL-3.0` bound
 3. **Preserve existing data & atomic chapter import:** Never overwrite user-edited `lore.txt`, `series.json`, or existing `cover.<ext>` (replacing an existing cover requires explicit `--overwrite-cover`). Chapter imports stage into a temporary sibling directory and commit atomically (with backup/rollback on explicit `--overwrite`). On `ChapterCollisionError` (exit `2`):
    - **Chapter folder conflict** (missing/corrupt `chapter.json`, different chapter ID, or differing hashes): use `--chapter-folder <unique_name>` to save separately, or explicit `--overwrite` only with user approval.
    - **Series identity mismatch** (`series.json` belongs to a different `(provider, provider_series_id)`): choose the matching series folder or a different destination (`--chapter-folder` / `--overwrite` do **not** bypass a series mismatch).
-4. **Stay isolated:** Do not import `kannimy.*` or legacy `kannan.*` modules inside `kannimy_crawler`.
+4. **Stay isolated:** Do not import `kannimy.*` modules inside `kannimy_crawler`.
 5. **Default to full quality:** Omit `--data-saver` and keep `--cover-size original` unless requested. Missing metadata/cover on CLI-backed providers completes with `warnings` (never invent authors, covers, or IDs).
 6. **Require explicit destination:** Always pass `--out-root` or `--series-dir` supplied by the user — ask before running `acquire` if omitted.
 7. **Protect credentials:** Never paste passwords, OAuth tokens, client secrets, or `.env` values into chat. Never forward repo credentials into external subprocess backends.

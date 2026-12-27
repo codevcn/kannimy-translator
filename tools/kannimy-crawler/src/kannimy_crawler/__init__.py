@@ -1,7 +1,7 @@
 """Kannimy Crawler Engine Subsystem (kannimy-crawler).
 
 Standalone acquisition tool producing kannimy-series/1.0 and kannimy-chapter/1.0
-local comic folders. Zero dependencies on kannimy core pipeline or kannan.
+local comic folders. Zero dependencies on kannimy core pipeline.
 """
 
 from kannimy_crawler.contracts import (

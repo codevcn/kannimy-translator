@@ -1,7 +1,7 @@
 """Modal L4 worker entrypoint — thin transport shell around kannimy.vision.pipeline_worker (T1-B08).
 
 - Dedicated app 'kannimy-vision' and volume 'kannimy-models' ONLY.
-- Never touches 'kannan-vision' or 'jizura-forced-alignment'.
+- Never touches 'jizura-forced-alignment'.
 - Exposes module-level `app`, `@app.function` (`run_vision`), and `@app.local_entrypoint` (`main`)
   in global scope as required by Modal 1.6+.
 - Bundles allowlisted src/kannimy, pinned upstream/manga-image-translator, configs/, and licenses (NO .env).

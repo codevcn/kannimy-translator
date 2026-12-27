@@ -187,11 +187,13 @@ def test_c13_antigravity_handoff_sequential_chunks_and_injection_fence(tmp_path:
         else:
             assert merged[r.region_id] == f"VI::{r.region_id}"
 
-    # Verify plugin registry contains v1 + post-v1 stubs
+    # Verify plugin registry contains all implemented adapters (v1 + TR-06 CLI adapters)
     reg = build_default_agent_registry()
     assert set(reg.available()) == {"antigravity_handoff", "codex_cli", "generic_cmd"}
     assert reg.get("antigravity_handoff").capabilities.implemented is True
-    assert reg.get("codex_cli").capabilities.implemented is False
-    assert reg.get("generic_cmd").capabilities.implemented is False
-    with pytest.raises(NotImplementedError):
-        reg.get("codex_cli").prepare_handoff(artifact, series_dir=series_dir, chapter_id="chapter_1", series_reference={})
+    assert reg.get("codex_cli").capabilities.implemented is True
+    assert reg.get("codex_cli").capabilities.mode == "cli"
+    assert reg.get("generic_cmd").capabilities.implemented is True
+    assert reg.get("generic_cmd").capabilities.mode == "cli"
+    with pytest.raises(ValueError, match="cmd-file"):
+        reg.get("generic_cmd").build_plan(artifact, series_dir=series_dir, chapter_id="chapter_1")

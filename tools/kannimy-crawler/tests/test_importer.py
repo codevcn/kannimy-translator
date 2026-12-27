@@ -104,7 +104,6 @@ def test_importer_creates_clean_kannimy_layout_and_passes_workspace_validator(tm
     assert (sdir / "output").is_dir()
     assert (sdir / "chapters" / "chapter_01" / "chapter.json").is_file()
     assert not (sdir / "chapters" / "chapter_01" / "acquisition_manifest.json").exists()
-    assert not (sdir / "kannan.yaml").exists()
 
     series_doc = json.loads((sdir / "series.json").read_text(encoding="utf-8"))
     assert series_doc["schema_version"] == "kannimy-series/1.0"

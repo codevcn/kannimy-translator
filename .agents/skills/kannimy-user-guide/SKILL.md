@@ -6,7 +6,7 @@ license: GPL-3.0-only
 compatibility: Does not require CLI execution, network access, GPU, or configuration files.
 metadata:
   author: kannimy-translator
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Kannimy End-User Guide Skill
@@ -38,6 +38,7 @@ Kannimy helps turn a foreign-language comic chapter into finished Vietnamese com
 | **`/kannimy-crawl-flow`** | **Download only** (browse chapter list, download chapters, fetch cover art). | When you only want to check available chapters or save raw comics for later without translating yet. | Comic/chapter link (and destination folder when downloading). | Clean comic folder with chapter pages, basic info, and cover art (when supported by the source site). |
 | **`/kannimy-series-check`** | **Pre-translation completeness check** for a downloaded comic folder. | When you already have a comic folder (especially from Webtoons or Comix) and want to verify whether images are intact and whether helpful story info is missing. | Path to the comic folder (optionally a specific chapter). | Plain-language Vietnamese report clearly separating: (1) missing items that **affect translation quality**, (2) missing general info/cover that **do not affect translation**, and (3) optional notes. |
 | **`/kannimy-translate-flow`** | **Translate & render only** for an already-downloaded comic folder. | When the comic is already on your machine and you want to start translating, resume unfinished work, revise dialogue/pronouns, or regenerate comparison images. | Path to the comic folder + chapter name. | Finished Vietnamese pages, optional before/after comparison images, and a clear result summary. |
+| **`/kannimy-add-text-font`** | **Add or manage custom fonts** (check, add, switch, reset to default, or remove your own `.ttf`/`.otf` font). | When you want comic dialogue rendered in a font you like, or want to switch back to Kannimy's default font. | Path to a **`.ttf`** or **`.otf`** font file on your computer (with full Vietnamese accents). | Plain-language confirmation that your font is saved and ready for future renders — or a clear rejection notice keeping your current working font (or **Be Vietnam Pro** if none was added yet). |
 | **`/kannimy-user-guide`** | **User guide** (this skill). | When you are new to Kannimy, forgot which skill to call, or want a plain-language overview. | Nothing required. | Short, friendly guidance in Vietnamese tailored to your question. |
 
 ---
@@ -56,7 +57,9 @@ Share these directly in Vietnamese when helping the user get started:
    > *"Dùng `/kannimy-use` tải và dịch chương `<số>` (hoặc danh sách chương `<12.5, 13, 15...>`) từ `<link truyện>` sang tiếng Việt, lưu ở `<thư mục lưu>`."*
 5. **Want to tweak dialogue or pronouns after translating:**
    > *"Trong bản dịch chương `<tên chương>`, sửa lại câu thoại/xưng hô này rồi xuất lại ảnh giúp tôi."* *(No extra cloud GPU run needed.)*
-6. **Multi-chapter note:** Kannimy processes chapters in numeric order one by one, carries character pronouns/glossary/short story summary forward between chapters automatically without modifying your original series notes, and alerts you if a chapter is missing in the sequence or hits an issue — already-finished chapters remain safe and do not need to be re-run.
+6. **Want to use your own font for comic dialogue:**
+   > *"Dùng `/kannimy-add-text-font` thêm file font `<đường dẫn file .ttf hoặc .otf>` giúp tôi."* *(If the file isn't supported or lacks Vietnamese accents, Kannimy declines it safely and keeps the font you are already using — or **Be Vietnam Pro** if no custom font was added yet. Re-rendering an old chapter with a new font costs no extra cloud GPU.)*
+7. **Multi-chapter note:** Kannimy processes chapters in numeric order one by one, carries character pronouns/glossary/short story summary forward between chapters automatically without modifying your original series notes, and alerts you if a chapter is missing in the sequence or hits an issue — already-finished chapters remain safe and do not need to be re-run.
 
 ---
 
@@ -89,3 +92,4 @@ The **actual Vietnamese translation** is performed locally with the AI Agent —
   - Missing **cover art, original title, author/artist, status, or original language** **does not affect translation**; they only help organize and identify the comic folder.
   - For **multi-chapter series**, filling in characters and two-way pronoun rules in the series notes helps keep names and pronouns consistent.
 - **Tight speech bubbles:** if Vietnamese text is too long to fit cleanly inside a small bubble, Kannimy alerts the user so the line can be tightened naturally instead of silently cutting off text.
+- **Custom fonts:** Kannimy accepts standard static **`.ttf`** and **`.otf`** font files that support full Vietnamese accents. Your custom font is saved in your own user area (separate from the original comic images); if you move or delete the original file later, Kannimy still works. If a file isn't the right format or is missing Vietnamese accents, Kannimy turns it down and keeps the working custom font you already had (or stays on **Be Vietnam Pro** if no custom font was active). Kannimy switches back to **Be Vietnam Pro** when you ask to reset, or automatically if a saved custom font later goes missing or gets damaged when rendering.

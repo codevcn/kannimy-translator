@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Callable
 
 from ...config import build_provider_env, find_project_root, load_toml_config, redact_secrets
+from ...resources import resolve_resource_path
 from ...contracts import RegionsArtifact
 from ...vision.regions import verify_artifact_integrity
 from ...workspace import atomic_write_bytes, atomic_write_json, resolve_output_path
@@ -156,7 +157,7 @@ class KaggleGpuProvider(GpuVisionProvider):
         runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
         sleep_fn: Callable[[float], None] | None = None,
     ) -> None:
-        cfg_file = Path(config_path) if config_path else find_project_root() / "configs" / "kaggle.toml"
+        cfg_file = Path(config_path) if config_path else resolve_resource_path("configs", "kaggle.toml")
         self._cfg = load_toml_config(cfg_file)
         if str(self._cfg["precision"]["lama"]).lower() != "fp32":
             raise ValueError("Kaggle T4 config MUST set precision.lama = 'fp32'.")
