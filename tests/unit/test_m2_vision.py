@@ -236,3 +236,41 @@ def test_c8_precision_policy_for_l4_and_t4_and_emulation_guard():
     cap_cpu = detect_gpu_capability(None)
     res_cpu = resolve_vision_precision(cap_cpu)
     assert res_cpu.lama == "fp32" and res_cpu.detector == "fp32" and res_cpu.ocr == "fp32"
+
+
+def test_extract_candidates_clamps_out_of_bounds_bbox_and_polygons():
+    from kannimy.vision.pipeline_worker import _extract_candidates
+
+    reg_oob = SimpleNamespace(
+        xyxy=(686, -4, 903, 379),
+        lines=[[[689, -4], [902, 193], [903, 296], [690, 297]]],
+        angle=0.0,
+        text="STOP WITH THE BUTS ALREADY!!",
+        prob=0.90,
+        vertical=False,
+        font_size=32,
+        get_font_colors=lambda: ((0, 0, 0), (255, 255, 255)),
+    )
+    reg_outside = SimpleNamespace(
+        xyxy=(910, 10, 950, 40),
+        lines=[[[910, 10], [950, 10], [950, 40], [910, 40]]],
+        angle=0.0,
+        text="NOISE",
+        prob=0.5,
+        vertical=False,
+        font_size=12,
+        get_font_colors=lambda: ((0, 0, 0), (255, 255, 255)),
+    )
+    tl_oob = SimpleNamespace(pts=np.array([[-5, 1270], [30, 1270], [30, 1290], [-5, 1290]], dtype=np.int32))
+    tl_outside = SimpleNamespace(pts=np.array([[905, 5], [920, 5], [920, 20], [905, 20]], dtype=np.int32))
+
+    cands = _extract_candidates([reg_oob, reg_outside], raw_textlines=[tl_oob, tl_outside], image_shape=(1280, 900))
+    assert len(cands) == 2
+    assert cands[0].bbox_xyxy == (686, 0, 900, 379)
+    assert cands[0].polygons == [[[689, 0], [900, 193], [900, 296], [690, 297]]]
+    assert cands[1].bbox_xyxy == (0, 1270, 30, 1280)
+    assert cands[1].polygons == [[[0, 1270], [30, 1270], [30, 1280], [0, 1280]]]
+
+    # Legacy callers omitting image_shape retain raw coordinates unchanged.
+    raw_cands = _extract_candidates([reg_oob])
+    assert raw_cands[0].bbox_xyxy == (686, -4, 903, 379)

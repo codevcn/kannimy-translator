@@ -196,22 +196,43 @@ def _line_covered_by_region(
     return False
 
 
+def _clamp_bbox_xyxy(bbox: tuple[int, int, int, int], width: int, height: int) -> tuple[int, int, int, int]:
+    return (
+        max(0, min(width, bbox[0])),
+        max(0, min(height, bbox[1])),
+        max(0, min(width, bbox[2])),
+        max(0, min(height, bbox[3])),
+    )
+
+
 def _extract_candidates(
     text_regions: list[Any],
     raw_textlines: list[Any] | None = None,
+    *,
+    image_shape: tuple[int, int] | None = None,
 ) -> list[RawRegionCandidate]:
     """Convert upstream merged regions AND preserve any detections OCR silently dropped (T1-B04, R2-B04, R3-B05)."""
     candidates: list[RawRegionCandidate] = []
     covered_polys: list[np.ndarray] = []
+    bounds_hw = image_shape
 
     for reg in text_regions:
         x1, y1, x2, y2 = [int(v) for v in reg.xyxy]
+        if bounds_hw is not None:
+            bh, bw = bounds_hw
+            x1, y1, x2, y2 = _clamp_bbox_xyxy((x1, y1, x2, y2), bw, bh)
+            if x2 <= x1 or y2 <= y1:
+                continue
         polys: list[list[list[int]]] = []
         for line in reg.lines:
             arr_line = np.asarray(line, dtype=np.int32)
             if arr_line.ndim == 2 and arr_line.shape[0] >= 3:
                 covered_polys.append(arr_line)
-            polys.append([[int(pt[0]), int(pt[1])] for pt in line])
+            if bounds_hw is not None:
+                bh, bw = bounds_hw
+                polys.append([[max(0, min(bw, int(pt[0]))), max(0, min(bh, int(pt[1])))] for pt in line])
+            else:
+                polys.append([[int(pt[0]), int(pt[1])] for pt in line])
         fg_rgb, bg_rgb = reg.get_font_colors()
         candidates.append(
             RawRegionCandidate(
@@ -236,10 +257,18 @@ def _extract_candidates(
             bx = (int(pts[:, 0].min()), int(pts[:, 1].min()), int(pts[:, 0].max()), int(pts[:, 1].max()))
             if _line_covered_by_region(pts, covered_polys):
                 continue
+            if bounds_hw is not None:
+                bh, bw = bounds_hw
+                bx = _clamp_bbox_xyxy(bx, bw, bh)
+                if bx[2] <= bx[0] or bx[3] <= bx[1]:
+                    continue
+                tl_poly = [[max(0, min(bw, int(p[0]))), max(0, min(bh, int(p[1])))] for p in pts]
+            else:
+                tl_poly = [[int(p[0]), int(p[1])] for p in pts]
             candidates.append(
                 RawRegionCandidate(
                     bbox_xyxy=bx,
-                    polygons=[[[int(p[0]), int(p[1])] for p in pts]],
+                    polygons=[tl_poly],
                     source_text="",
                     direction="auto",
                 )
@@ -592,11 +621,11 @@ async def execute_shared_vision_pipeline(
         merged_regions = await _ocr(rgb_img, textlines, up_cfg, device) if textlines else []
         ocr_ms = (time.perf_counter() - t_ocr) * 1000.0
 
-        candidates = _extract_candidates(merged_regions, raw_textlines=textlines)
+        candidates = _extract_candidates(merged_regions, raw_textlines=textlines, image_shape=(height, width))
         # Preserve low-confidence / unresolved retry review flags through production pipeline (A05/C6)
         # without altering contracts.py or regions.py.
         flagged_bboxes = {
-            tuple(int(v) for v in reg.xyxy)
+            _clamp_bbox_xyxy(tuple(int(v) for v in reg.xyxy), width, height)
             for reg in (merged_regions or [])
             if getattr(reg, "needs_review", False) or getattr(reg, "_kannimy_needs_review", False)
         }
