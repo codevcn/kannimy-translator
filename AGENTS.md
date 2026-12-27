@@ -34,8 +34,10 @@ python -m pytest tools/kannimy-crawler/tests -v
 ## 3. Project Skills (ưu tiên kích hoạt theo tác vụ)
 
 - Chỉ cào / kiểm tra / liệt kê chapter: `.agents/skills/kannimy-crawl-flow/SKILL.md`
+- Đánh giá độ đầy đủ kỹ thuật, cover, metadata & lore trước khi dịch: `.agents/skills/kannimy-series-check/SKILL.md`
 - Chỉ dịch & render trên folder truyện đã có: `.agents/skills/kannimy-translate-flow/SKILL.md`
 - Đầu cuối từ URL → ảnh dịch tiếng Việt: `.agents/skills/kannimy-use/SKILL.md`
+- Hướng dẫn người dùng cuối (chỉ kích hoạt khi gõ `/kannimy-user-guide`): `.agents/skills/kannimy-user-guide/SKILL.md`
 
 ## 4. Quy tắc đồng bộ tài liệu (proportional)
 

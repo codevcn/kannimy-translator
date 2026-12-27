@@ -165,11 +165,18 @@ class GpuProviderRegistry:
                         _entry("COMPLETED", res.provider, finished_at=datetime.now(timezone.utc).isoformat()),
                     )
                     return res
-                except GpuUncertainStateError:
+                except GpuUncertainStateError as exc:
+                    uncertain_extra: dict[str, str] = {
+                        "error": str(exc)[:300],
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                    last_status = getattr(exc, "last_status", None)
+                    if isinstance(last_status, str) and last_status.strip():
+                        uncertain_extra["last_status"] = last_status.strip()
                     self._update_ledger(
                         request,
                         ledger_path,
-                        _entry("UNCERTAIN", primary, updated_at=datetime.now(timezone.utc).isoformat()),
+                        _entry("UNCERTAIN", primary, **uncertain_extra),
                     )
                     raise
                 except GpuUnavailableError as exc:
@@ -189,11 +196,18 @@ class GpuProviderRegistry:
                 fb_provider = self.get(fallback)
                 try:
                     res = fb_provider.run_vision_job(request)
-                except GpuUncertainStateError:
+                except GpuUncertainStateError as exc:
+                    fb_uncertain_extra: dict[str, str] = {
+                        "error": str(exc)[:300],
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                    last_status = getattr(exc, "last_status", None)
+                    if isinstance(last_status, str) and last_status.strip():
+                        fb_uncertain_extra["last_status"] = last_status.strip()
                     self._update_ledger(
                         request,
                         ledger_path,
-                        _entry("UNCERTAIN", fallback, updated_at=datetime.now(timezone.utc).isoformat()),
+                        _entry("UNCERTAIN", fallback, **fb_uncertain_extra),
                     )
                     raise
                 except Exception as exc:

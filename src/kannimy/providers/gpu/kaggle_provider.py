@@ -18,9 +18,11 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
@@ -68,6 +70,66 @@ def _parse_dataset_status(proc: subprocess.CompletedProcess[str]) -> str:
     if re.fullmatch(r"(?:dataset\s+status\s*:\s*)?ready", last):
         return "ready"
     return "unknown"
+
+
+_KERNEL_STATUS_TOKEN_RE = re.compile(
+    r'^(?:.+\bhas\s+status\s+"?)?(?:kernelworkerstatus\.)?'
+    r'(queued|running|complete|error|cancel_requested|cancel_acknowledged|new_script)'
+    r'"?\.?$',
+    re.IGNORECASE,
+)
+
+
+def _parse_kernel_status(proc: subprocess.CompletedProcess[str]) -> str:
+    """Strictly parse `kaggle kernels status` output; fail-closed on non-zero exit or ambiguous text."""
+    if proc.returncode != 0:
+        return "cli_error"
+    lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+    status_lines = [ln for ln in lines if not ln.lower().startswith("warning:")]
+    if not status_lines:
+        return "unknown"
+    # Prefer an explicit '<owner>/<slug> has status "..."' line so trailing 'Failure message: ...' never overrides status.
+    for ln in status_lines:
+        if " has status " in ln.lower():
+            m = _KERNEL_STATUS_TOKEN_RE.match(ln)
+            return m.group(1).lower() if m else "unknown"
+    # Fallback for bare standalone enum/test outputs (e.g. 'complete', 'KernelWorkerStatus.QUEUED').
+    for ln in reversed(status_lines):
+        if ln.lower().startswith("failure message:"):
+            continue
+        m = _KERNEL_STATUS_TOKEN_RE.match(ln)
+        return m.group(1).lower() if m else "unknown"
+    return "unknown"
+
+
+def _extract_kernel_failure_message(proc: subprocess.CompletedProcess[str]) -> str:
+    for ln in (proc.stdout or "").splitlines():
+        s = ln.strip()
+        if s.lower().startswith("failure message:"):
+            return s.split(":", 1)[1].strip().strip('"')
+    return ((proc.stderr or "") + " " + (proc.stdout or "")).strip()[:300]
+
+
+def _is_kernel_not_found(proc: subprocess.CompletedProcess[str]) -> bool:
+    if proc.returncode == 0:
+        return False
+    combined = ((proc.stderr or "") + " " + (proc.stdout or "")).lower()
+    return any(tok in combined for tok in ("404", "not found", "does not exist"))
+
+
+def _make_uncertain_error(message: str, *, last_status: str) -> GpuUncertainStateError:
+    exc = GpuUncertainStateError(message)
+    setattr(exc, "last_status", last_status)
+    return exc
+
+
+@dataclass(frozen=True)
+class KaggleCollectResult:
+    outcome: str  # "COLLECTED" | "STILL_ACTIVE" | "REMOTE_TERMINATED"
+    remote_status: str
+    kernel_ref: str
+    message: str
+    vision_result: VisionJobResult | None = None
 
 
 def _build_allowlisted_code_bundle(root: Path, dest_zip: Path) -> Path:
@@ -242,11 +304,153 @@ class KaggleGpuProvider(GpuVisionProvider):
                 cmd, env=env, capture_output=True, text=True, encoding="utf-8", timeout=timeout, check=False
             )
         except subprocess.TimeoutExpired as exc:
-            raise GpuUncertainStateError(
-                f"Kaggle CLI command timed out ({cmd[:3]}); reconcile remote state before retrying."
+            raise _make_uncertain_error(
+                f"Kaggle CLI command timed out ({cmd[:3]}); reconcile remote state before retrying.",
+                last_status="cli_timeout",
             ) from exc
         except OSError as exc:
             raise GpuUnavailableError(f"Kaggle CLI failed to launch: {redact_secrets(str(exc), env)}") from exc
+
+    def _preflight_check_kernel_idle(self, kernel_ref: str, env: dict[str, str]) -> None:
+        """Fail-closed check before pushing to shared kernel slug so active jobs are never overwritten."""
+        st_proc = self._run_cli(["kaggle", "kernels", "status", kernel_ref], env, timeout=60)
+        status = _parse_kernel_status(st_proc)
+        if status in ("queued", "running", "cancel_requested"):
+            raise _make_uncertain_error(
+                f"Kaggle kernel '{kernel_ref}' is still active (last_status={status.upper()}); "
+                "refusing to overwrite it. Wait and run `kannimy kaggle-collect`, or cancel it in Kaggle View Active Events.",
+                last_status=status.upper(),
+            )
+        if status == "cli_error":
+            if _is_kernel_not_found(st_proc):
+                return
+            raw_msg = redact_secrets(((st_proc.stderr or "") + " " + (st_proc.stdout or "")).strip()[:300], env)
+            raise GpuUnavailableError(
+                f"Kaggle kernel preflight status check failed for '{kernel_ref}' (exit {st_proc.returncode}): {raw_msg}"
+            )
+        if status == "unknown":
+            raw_msg = redact_secrets(((st_proc.stderr or "") + " " + (st_proc.stdout or "")).strip()[:200], env)
+            raise _make_uncertain_error(
+                f"Kaggle kernel '{kernel_ref}' returned ambiguous preflight status (last_status=UNKNOWN): {raw_msg}",
+                last_status="UNKNOWN",
+            )
+
+    def _download_and_commit_output(
+        self,
+        request: VisionJobRequest,
+        *,
+        kernel_ref: str,
+        env: dict[str, str],
+        dl_dir: Path,
+        extra_metadata: dict[str, str] | None = None,
+    ) -> VisionJobResult:
+        dl_proc = self._run_cli(["kaggle", "kernels", "output", kernel_ref, "-p", str(dl_dir)], env, timeout=300)
+        if dl_proc.returncode != 0:
+            raise GpuJobFailedError(
+                f"Kaggle output download failed: {redact_secrets((dl_proc.stderr or dl_proc.stdout)[:400], env)}"
+            )
+
+        dl_regions = dl_dir / "regions.json"
+        if not dl_regions.is_file():
+            dl_regions = dl_dir / "output" / "regions.json"
+        if not dl_regions.is_file():
+            raise GpuJobFailedError(
+                f"Kaggle kernel completed (complete) but did not download regions.json into {dl_dir}."
+            )
+
+        artifact = RegionsArtifact.model_validate_json(dl_regions.read_text(encoding="utf-8"))
+        verify_artifact_matches_request(artifact, request, expected_provider="kaggle")
+
+        dl_clean = dl_regions.parent / "clean"
+        verify_artifact_integrity(
+            artifact,
+            clean_dir=dl_clean if dl_clean.is_dir() else None,
+            verify_clean_files=(request.mode in ("one_pass", "two_pass")),
+        )
+
+        # Atomic safe writes into dedicated output namespace
+        regions_path = resolve_output_path(request.series_dir, *_ns_parts(request, "regions.json"))
+        atomic_write_json(request.series_dir, regions_path, artifact.model_dump())
+
+        out_clean_dir: Path | None = None
+        if dl_clean.is_dir():
+            out_clean_dir = resolve_output_path(request.series_dir, *_ns_parts(request, "clean"))
+            for png in sorted(dl_clean.glob("*.png")):
+                dest = resolve_output_path(request.series_dir, *_ns_parts(request, "clean", png.name))
+                atomic_write_bytes(request.series_dir, dest, png.read_bytes())
+
+        metadata: dict[str, str] = {
+            "kernel_ref": kernel_ref,
+            "accelerator_note": "NvidiaTeslaT4 (Kaggle allocates T4x2; worker pins cuda:0, LaMa FP32)",
+        }
+        if extra_metadata:
+            metadata.update(extra_metadata)
+        return VisionJobResult(
+            job_id=request.job_id,
+            provider="kaggle",
+            mode=request.mode,
+            artifact=artifact,
+            regions_path=regions_path,
+            clean_dir=out_clean_dir,
+            metadata=metadata,
+        )
+
+    def collect_completed_job(
+        self,
+        request: VisionJobRequest,
+        *,
+        kernel_ref: str | None = None,
+    ) -> KaggleCollectResult:
+        """Inspect remote Kaggle kernel status and collect verified output for a prior job_id without re-running GPU."""
+        env = self.build_scoped_env()
+        username = env.get("KAGGLE_USERNAME", "").strip()
+        if not (username and env.get("KAGGLE_KEY")):
+            raise GpuUnavailableError("Kaggle credentials missing in scoped environment.")
+
+        target_kernel = kernel_ref or f"{username}/{self._cfg['provider']['worker_kernel_slug']}"
+        st_proc = self._run_cli(["kaggle", "kernels", "status", target_kernel], env, timeout=60)
+        status = _parse_kernel_status(st_proc)
+        status_upper = status.upper()
+
+        if status in ("queued", "running", "cancel_requested", "new_script"):
+            return KaggleCollectResult(
+                outcome="STILL_ACTIVE",
+                remote_status=status_upper,
+                kernel_ref=target_kernel,
+                message=f"Kaggle kernel '{target_kernel}' is still {status_upper}; try again later or cancel in Kaggle View Active Events.",
+            )
+        if status in ("error", "cancel_acknowledged"):
+            detail = redact_secrets(_extract_kernel_failure_message(st_proc), env)
+            return KaggleCollectResult(
+                outcome="REMOTE_TERMINATED",
+                remote_status=status_upper,
+                kernel_ref=target_kernel,
+                message=f"Kaggle kernel '{target_kernel}' terminated with status={status_upper}: {detail}",
+            )
+        if status != "complete":
+            raw_msg = redact_secrets(((st_proc.stderr or "") + " " + (st_proc.stdout or "")).strip()[:300], env)
+            raise _make_uncertain_error(
+                f"Kaggle kernel '{target_kernel}' status check failed (last_status={status_upper}, exit={st_proc.returncode}): {raw_msg}",
+                last_status=status_upper,
+            )
+
+        with tempfile.TemporaryDirectory(prefix="kannimy_kaggle_collect_") as td:
+            dl_dir = Path(td) / "download"
+            dl_dir.mkdir()
+            res = self._download_and_commit_output(
+                request,
+                kernel_ref=target_kernel,
+                env=env,
+                dl_dir=dl_dir,
+                extra_metadata={"collected_via": "kaggle-collect"},
+            )
+        return KaggleCollectResult(
+            outcome="COLLECTED",
+            remote_status="COMPLETE",
+            kernel_ref=target_kernel,
+            message=f"Collected verified Kaggle artifact for job_id='{request.job_id}'.",
+            vision_result=res,
+        )
 
     def run_vision_job(self, request: VisionJobRequest) -> VisionJobResult:
         env = self.build_scoped_env()
@@ -257,6 +461,7 @@ class KaggleGpuProvider(GpuVisionProvider):
         kernel_slug = str(self._cfg["provider"]["worker_kernel_slug"])
         kernel_ref = f"{username}/{kernel_slug}"
         ds_slug = self._job_dataset_slug(request)
+        ds_ref = f"{username}/{ds_slug}"
         worker_src = find_project_root() / "workers" / "kaggle_worker.py"
         if not worker_src.is_file():
             raise GpuUnavailableError(f"Kaggle worker script missing: {worker_src}")
@@ -283,7 +488,6 @@ class KaggleGpuProvider(GpuVisionProvider):
                     )
 
             # Wait until Kaggle reports exit 0 AND explicit 'ready' status before pushing kernel (R1-A02, R2-A02).
-            ds_ref = f"{username}/{ds_slug}"
             ds_deadline = time.monotonic() + float(self._cfg["lifecycle"].get("dataset_ready_timeout_s", 120))
             while True:
                 ds_st = self._run_cli(["kaggle", "datasets", "status", ds_ref], env, timeout=60)
@@ -297,10 +501,15 @@ class KaggleGpuProvider(GpuVisionProvider):
                         f"state={parsed_status}): {raw_msg}"
                     )
                 if time.monotonic() >= ds_deadline:
-                    raise GpuUncertainStateError(
-                        f"Kaggle job dataset '{ds_ref}' timed out waiting for 'ready' status (last={parsed_status})."
+                    raise _make_uncertain_error(
+                        f"Kaggle job dataset '{ds_ref}' timed out waiting for 'ready' status "
+                        f"(last={parsed_status}, last_status=DATASET_{parsed_status.upper()}).",
+                        last_status=f"DATASET_{parsed_status.upper()}",
                     )
                 self._sleep(5)
+
+            # Fail-closed check before overwriting the shared kernel slug.
+            self._preflight_check_kernel_idle(kernel_ref, env)
 
             # 2. Push private GPU kernel referencing cache + job dataset
             self.stage_kernel_metadata(request, stage_dir=k_dir, username=username, job_dataset_slug=ds_slug)
@@ -311,73 +520,102 @@ class KaggleGpuProvider(GpuVisionProvider):
                     f"Kaggle kernel push failed: {redact_secrets((push_proc.stderr or push_proc.stdout)[-1500:], env)}"
                 )
 
-            # 3. Poll kernel status until terminal state or timeout (-> GpuUncertainStateError)
-            timeout_s = int(self._cfg["lifecycle"]["batch_timeout_s"])
-            poll_s = int(self._cfg["lifecycle"]["poll_interval_s"])
-            deadline = time.monotonic() + timeout_s
-            terminal = None
+            # 3. Poll kernel status with separate queue vs run timeouts & heartbeat logging.
+            lc = self._cfg["lifecycle"]
+            legacy_timeout_s = int(lc.get("batch_timeout_s", 1800))
+            queue_timeout_s = int(lc.get("queue_timeout_s", legacy_timeout_s))
+            run_timeout_s = int(lc.get("run_timeout_s", legacy_timeout_s))
+            poll_s = int(lc.get("poll_interval_s", 20))
+            max_cli_err_retries = int(lc.get("status_cli_error_retries", 3))
+
+            poll_start = time.monotonic()
+            run_start: float | None = None
+            last_status = "unknown"
+            last_logged_status: str | None = None
+            last_log_t = 0.0
+            consecutive_cli_errors = 0
+
             while True:
                 st_proc = self._run_cli(["kaggle", "kernels", "status", kernel_ref], env, timeout=60)
-                out_lower = (st_proc.stdout + " " + st_proc.stderr).lower()
-                if "complete" in out_lower:
-                    terminal = "complete"
-                    break
-                if any(tok in out_lower for tok in ("error", "cancel", "failed")):
-                    raise GpuJobFailedError(
-                        f"Kaggle kernel '{kernel_ref}' terminated unsuccessfully: {redact_secrets(out_lower[:300], env)}"
+                status = _parse_kernel_status(st_proc)
+                now = time.monotonic()
+
+                if status == "cli_error":
+                    consecutive_cli_errors += 1
+                    last_status = "cli_error"
+                    if consecutive_cli_errors >= max_cli_err_retries:
+                        queued_elapsed = round((run_start or now) - poll_start, 1)
+                        running_elapsed = round(now - run_start, 1) if run_start is not None else 0.0
+                        raw_msg = redact_secrets(((st_proc.stderr or "") + " " + (st_proc.stdout or "")).strip()[:200], env)
+                        raise _make_uncertain_error(
+                            f"Kaggle status check failed {consecutive_cli_errors}x (last_status=CLI_ERROR, "
+                            f"kernel={kernel_ref}, job_dataset={ds_ref}, queued_s={queued_elapsed}, "
+                            f"running_s={running_elapsed}): {raw_msg}",
+                            last_status="CLI_ERROR",
+                        )
+                    self._sleep(poll_s)
+                    continue
+
+                consecutive_cli_errors = 0
+                last_status = status
+
+                if status in ("running", "cancel_requested") and run_start is None:
+                    run_start = now
+
+                queued_elapsed = round((run_start or now) - poll_start, 1)
+                running_elapsed = round(now - run_start, 1) if run_start is not None else 0.0
+
+                if status != last_logged_status or (now - last_log_t) >= 60.0:
+                    print(
+                        f"[kaggle] kernel={kernel_ref} status={status.upper()} "
+                        f"queued_s={queued_elapsed} running_s={running_elapsed}",
+                        file=sys.stderr,
+                        flush=True,
                     )
-                if time.monotonic() >= deadline:
-                    raise GpuUncertainStateError(
-                        f"Kaggle kernel '{kernel_ref}' timed out waiting for completion; reconcile before retrying."
+                    last_logged_status = status
+                    last_log_t = now
+
+                if status == "complete":
+                    break
+                if status == "error":
+                    detail = redact_secrets(_extract_kernel_failure_message(st_proc), env)
+                    raise GpuJobFailedError(
+                        f"Kaggle kernel '{kernel_ref}' failed (status=ERROR, job_dataset={ds_ref}): {detail}"
+                    )
+                if status == "cancel_acknowledged":
+                    raise GpuJobFailedError(
+                        f"Kaggle kernel '{kernel_ref}' was cancelled (status=CANCEL_ACKNOWLEDGED, job_dataset={ds_ref})."
+                    )
+
+                if run_start is None and queued_elapsed >= queue_timeout_s:
+                    raise _make_uncertain_error(
+                        f"Kaggle timed out in queue (last_status={status.upper()}, kernel={kernel_ref}, "
+                        f"job_dataset={ds_ref}, queued_s={queued_elapsed}, running_s=0). "
+                        "Kaggle CLI has no cancel command: wait and run `kannimy kaggle-collect`, "
+                        "or cancel manually in Kaggle Web UI -> View Active Events.",
+                        last_status=status.upper(),
+                    )
+                if run_start is not None and running_elapsed >= run_timeout_s:
+                    raise _make_uncertain_error(
+                        f"Kaggle timed out while running (last_status={status.upper()}, kernel={kernel_ref}, "
+                        f"job_dataset={ds_ref}, queued_s={queued_elapsed}, running_s={running_elapsed}). "
+                        "Wait and run `kannimy kaggle-collect`, or cancel manually in Kaggle Web UI -> View Active Events.",
+                        last_status=status.upper(),
                     )
                 self._sleep(poll_s)
 
-            # 4. Download output strictly into isolated temp dir (NEVER read stale local regions.json!)
-            dl_proc = self._run_cli(["kaggle", "kernels", "output", kernel_ref, "-p", str(dl_dir)], env, timeout=300)
-            if dl_proc.returncode != 0:
-                raise GpuJobFailedError(
-                    f"Kaggle output download failed: {redact_secrets((dl_proc.stderr or dl_proc.stdout)[:400], env)}"
-                )
-
-            dl_regions = dl_dir / "regions.json"
-            if not dl_regions.is_file():
-                dl_regions = dl_dir / "output" / "regions.json"
-            if not dl_regions.is_file():
-                raise GpuJobFailedError(
-                    f"Kaggle kernel completed ({terminal}) but did not download regions.json into {dl_dir}."
-                )
-
-            artifact = RegionsArtifact.model_validate_json(dl_regions.read_text(encoding="utf-8"))
-            verify_artifact_matches_request(artifact, request, expected_provider="kaggle")
-
-            dl_clean = dl_regions.parent / "clean"
-            verify_artifact_integrity(
-                artifact,
-                clean_dir=dl_clean if dl_clean.is_dir() else None,
-                verify_clean_files=(request.mode in ("one_pass", "two_pass")),
-            )
-
-            # 5. Atomic safe writes into dedicated output namespace
-            regions_path = resolve_output_path(request.series_dir, *_ns_parts(request, "regions.json"))
-            atomic_write_json(request.series_dir, regions_path, artifact.model_dump())
-
-            out_clean_dir: Path | None = None
-            if dl_clean.is_dir():
-                out_clean_dir = resolve_output_path(request.series_dir, *_ns_parts(request, "clean"))
-                for png in sorted(dl_clean.glob("*.png")):
-                    dest = resolve_output_path(request.series_dir, *_ns_parts(request, "clean", png.name))
-                    atomic_write_bytes(request.series_dir, dest, png.read_bytes())
-
-            return VisionJobResult(
-                job_id=request.job_id,
-                provider="kaggle",
-                mode=request.mode,
-                artifact=artifact,
-                regions_path=regions_path,
-                clean_dir=out_clean_dir,
-                metadata={
-                    "kernel_ref": kernel_ref,
-                    "job_dataset": f"{username}/{ds_slug}",
-                    "accelerator_note": "NvidiaTeslaT4 (Kaggle allocates T4x2; worker pins cuda:0, LaMa FP32)",
+            # 4. Download output strictly into isolated temp dir & atomic write (NEVER read stale local regions.json!)
+            final_now = time.monotonic()
+            queued_final = round((run_start or final_now) - poll_start, 1)
+            running_final = round(final_now - run_start, 1) if run_start is not None else 0.0
+            return self._download_and_commit_output(
+                request,
+                kernel_ref=kernel_ref,
+                env=env,
+                dl_dir=dl_dir,
+                extra_metadata={
+                    "job_dataset": ds_ref,
+                    "queued_s": str(queued_final),
+                    "running_s": str(running_final),
                 },
             )

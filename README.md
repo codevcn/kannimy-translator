@@ -92,10 +92,12 @@ try {
 
 - **`chapters/` là bất biến:** mọi artifact tạm, `input_snapshot.json`, `regions.json`, `clean/`, `handoff/`, `translated/`, `compare/` và `test_report.json` đều ghi trong `output/`.
 - **`resume` chỉ chạy CPU:** đọc artifact đã lưu và render lại, không bao giờ kích hoạt lại GPU.
-- Dùng **AI Agent** trực tiếp qua 3 project skills trong `.agents/skills/`:
+- Dùng **AI Agent** trực tiếp qua 5 project skills trong `.agents/skills/`:
   - [kannimy-crawl-flow](./.agents/skills/kannimy-crawl-flow/SKILL.md) — chỉ cào / liệt kê / kiểm tra URL truyện.
+  - [kannimy-series-check](./.agents/skills/kannimy-series-check/SKILL.md) — kiểm tra độ đầy đủ kỹ thuật, ảnh bìa, metadata & ghi chú bối cảnh trước khi dịch.
   - [kannimy-translate-flow](./.agents/skills/kannimy-translate-flow/SKILL.md) — chỉ dịch & render trên folder truyện đã có.
   - [kannimy-use](./.agents/skills/kannimy-use/SKILL.md) — chạy đầu cuối từ URL truyện tới ảnh tiếng Việt.
+  - [kannimy-user-guide](./.agents/skills/kannimy-user-guide/SKILL.md) — hướng dẫn sử dụng dành cho người dùng cuối (chỉ chạy khi gọi `/kannimy-user-guide`).
 
 ## Cấu trúc thư mục
 

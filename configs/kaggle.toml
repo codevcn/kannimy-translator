@@ -4,14 +4,18 @@ username_env = "KAGGLE_USERNAME"
 key_env = "KAGGLE_KEY"
 cache_dataset_slug = "kannimy-vision-cache"
 worker_kernel_slug = "kannimy-gpu-worker"
-accelerator = "NvidiaTeslaT4"
-gpu_count = 1 # Default 1 T4 per D4 decision; do not use T4x2 without benchmark
+accelerator = "NvidiaTeslaT4" # Reference only; Kaggle retired P100 (2026-09-15) and assigns GPU T4 x2 when enable_gpu=true
+gpu_count = 1 # Logical pin via CUDA_VISIBLE_DEVICES=0 in workers/kaggle_worker.py (machine_shape is not sent)
 enable_internet = true
 
 [lifecycle]
-batch_timeout_s = 1800
+queue_timeout_s = 600 # Fail-fast if stuck in KernelWorkerStatus.QUEUED (>10 min)
+run_timeout_s = 1800 # Starts counting only once kernel transitions to RUNNING
+batch_timeout_s = 1800 # Legacy fallback when queue_timeout_s / run_timeout_s are omitted
+dataset_ready_timeout_s = 120
 poll_interval_s = 20
-max_retries = 1
+status_cli_error_retries = 3
+max_retries = 1 # Currently unused by KaggleGpuProvider; kept for config reference
 
 [precision]
 lama = "fp32" # MANDATORY on T4: upstream switches fp16 -> bf16, and T4 lacks native BF16

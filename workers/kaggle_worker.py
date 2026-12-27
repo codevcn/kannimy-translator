@@ -23,6 +23,8 @@ from pathlib import Path
 _EXTRA_PIP_PKGS = [
     "--extra-index-url",
     "https://frederik-uni.github.io/manga-image-translator-rust/python/wheels/simple/",
+    # Translator SDKs (openai, google-genai, groq, deepl, tiktoken) stay pinned here because
+    # upstream manga_translator/translators/__init__.py imports them eagerly at module load.
     "einops==0.8.2",
     "pyclipper==1.4.0",
     "shapely==2.2.0",
@@ -78,6 +80,16 @@ def _find_file(base: Path, filename: str, *, prefer_substr: str = "") -> Path | 
     return matches[0] if matches else None
 
 
+def _find_wheelhouse_dir(base: Path = Path("/kaggle/input")) -> Path | None:
+    """Locate an optional pre-cached wheels/ directory under kannimy-vision-cache to cut cold pip time."""
+    if not base.is_dir():
+        return None
+    for whl in sorted(base.rglob("*.whl")):
+        if "kannimy-vision-cache" in str(whl) or whl.parent.name == "wheels":
+            return whl.parent
+    return None
+
+
 def _ensure_kaggle_deps() -> dict[str, str]:
     """Install only missing packages needed by upstream manga_translator/__init__.py."""
     check = subprocess.run(
@@ -85,9 +97,14 @@ def _ensure_kaggle_deps() -> dict[str, str]:
         capture_output=True, text=True, check=False,
     )
     if check.returncode != 0:
+        pip_cmd = [sys.executable, "-m", "pip", "install", "--quiet", "--no-input"]
+        wheelhouse = _find_wheelhouse_dir()
+        if wheelhouse is not None:
+            print(f"Using cached wheelhouse at {wheelhouse}...", flush=True)
+            pip_cmd.extend(["--find-links", str(wheelhouse)])
         print("Installing missing upstream packages on Kaggle runtime (preserving preinstalled CUDA torch)...", flush=True)
         proc = subprocess.run(
-            [sys.executable, "-m", "pip", "install", "--quiet", "--no-input", *_EXTRA_PIP_PKGS],
+            [*pip_cmd, *_EXTRA_PIP_PKGS],
             capture_output=True, text=True, check=False,
         )
         if proc.returncode != 0:

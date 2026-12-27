@@ -11,6 +11,7 @@ from typing import Sequence
 from .config import CredentialError, load_kannimy_env, redact_secrets
 from .pipeline import (
     get_chapter_status,
+    run_kaggle_collect,
     run_prepare_stage,
     run_resume_stage,
     run_submit_stage,
@@ -71,6 +72,27 @@ def build_parser() -> argparse.ArgumentParser:
     p_res.add_argument("--compare", action="store_true", help="Also emit 3-column Original|Clean|Translated images.")
     p_res.add_argument("--min-font-size", type=int, default=None, help="Override [rendering].min_font_size from configs/default.toml.")
 
+    p_kcol = sub.add_parser(
+        "kaggle-collect",
+        help="Check and collect a late-completing Kaggle vision job (or reconcile a terminated run).",
+    )
+    p_kcol.add_argument("series_dir")
+    p_kcol.add_argument("--chapter", required=True)
+    p_kcol.add_argument("--output-ns", default="kaggle", help="Target output namespace holding input_snapshot.json.")
+    p_kcol.add_argument("--job-id", default=None, help="Override expected job_id (defaults to input_snapshot.json).")
+    p_kcol.add_argument("--kernel-ref", default=None, help="Optional Kaggle kernel ref '<owner>/<slug>'.")
+    p_kcol.add_argument("--two-pass", action="store_true")
+    p_kcol.add_argument("--pages", default=None, help="Optional comma-separated page filenames matching original run.")
+    p_kcol.add_argument("--detector", default="default", choices=("default", "ctd"))
+    p_kcol.add_argument("--reading-layout", default="standard", choices=("standard", "four_koma", "auto"))
+    p_kcol.add_argument("--text-threshold", type=float, default=None)
+    p_kcol.add_argument("--box-threshold", type=float, default=None)
+    p_kcol.add_argument(
+        "--mark-failed",
+        action="store_true",
+        help="Update local ledger/snapshot to FAILED if remote kernel is ERROR/CANCEL_ACKNOWLEDGED.",
+    )
+
     return parser
 
 
@@ -91,6 +113,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "vision" and args.provider in ("modal", "kaggle"):
             print(
                 json.dumps({"status": "CREDENTIAL_ERROR", "error": "Cannot locate project root/.env for cloud provider."}),
+                file=sys.stderr,
+            )
+            return 2
+        if args.command == "kaggle-collect":
+            print(
+                json.dumps({"status": "CREDENTIAL_ERROR", "error": "Cannot locate project root/.env for Kaggle."}),
                 file=sys.stderr,
             )
             return 2
@@ -204,6 +232,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             print(json.dumps(report.model_dump(), ensure_ascii=False, indent=2))
             return 0
+
+        if args.command == "kaggle-collect":
+            selected = [s.strip() for s in args.pages.split(",") if s.strip()] if args.pages else None
+            summary = run_kaggle_collect(
+                args.series_dir,
+                args.chapter,
+                output_ns=args.output_ns,
+                job_id=args.job_id,
+                kernel_ref=args.kernel_ref,
+                detector=args.detector,
+                two_pass=args.two_pass,
+                selected_pages=selected,
+                reading_layout=args.reading_layout,
+                text_threshold=args.text_threshold,
+                box_threshold=args.box_threshold,
+                mark_failed=args.mark_failed,
+            )
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
+            return 0 if summary["status"] in ("COLLECTED", "RECONCILED_FAILED") else 1
 
         return 2
     except Exception as exc:

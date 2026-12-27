@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import io
 import json
 import secrets
@@ -20,7 +21,7 @@ from .providers.gpu.base import GpuDuplicateJobError, GpuJobFailedError, VisionJ
 from .providers.gpu.kaggle_provider import KaggleGpuProvider
 from .providers.gpu.mock_provider import MockGpuProvider
 from .providers.gpu.modal_provider import ModalGpuProvider
-from .providers.gpu.registry import GpuProviderRegistry
+from .providers.gpu.registry import GpuProviderRegistry, _locked_ledger
 from .rendering.font_registry import FontRegistry
 from .rendering.renderer import RenderConfig, render_page_regions
 from .reporting.compare import build_three_column_comparison
@@ -210,6 +211,214 @@ def run_vision_stage(
         },
     )
     return res
+
+
+def run_kaggle_collect(
+    series_dir: str | Path,
+    chapter_id: str,
+    *,
+    output_ns: str = "kaggle",
+    job_id: str | None = None,
+    kernel_ref: str | None = None,
+    detector: str = "default",
+    two_pass: bool = False,
+    selected_pages: list[str] | None = None,
+    reading_layout: str = "standard",
+    text_threshold: float | None = None,
+    box_threshold: float | None = None,
+    mark_failed: bool = False,
+    kaggle_provider_instance: Any | None = None,
+    verify_hashes: bool = True,
+) -> dict[str, Any]:
+    """Collect a late-completing Kaggle vision job (e.g. after queue timeout) without re-running GPU."""
+    loaded = load_and_validate_chapter(series_dir, chapter_id, verify_hashes=verify_hashes)
+    out_dir = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns))
+    snap_path = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns, "input_snapshot.json"))
+    ledger_path = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns, "_jobs_ledger.json"))
+    regions_dest = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns, "regions.json"))
+
+    if regions_dest.is_file():
+        raise GpuJobFailedError(
+            f"Output namespace already contains regions.json: {regions_dest}. Refusing to overwrite."
+        )
+    if not snap_path.is_file():
+        raise FileNotFoundError(
+            f"Missing input_snapshot.json ({snap_path}); cannot reconcile unknown execution."
+        )
+    snap_raw = json.loads(snap_path.read_text(encoding="utf-8"))
+    if not isinstance(snap_raw, dict) or snap_raw.get("schema_version") != "kannimy-input-snapshot/1.0":
+        raise RuntimeError(f"Invalid input_snapshot.json format at {snap_path}.")
+    if snap_raw.get("status") == "COMPLETED":
+        raise GpuJobFailedError(
+            f"Namespace '{output_ns}' snapshot is already COMPLETED (job_id={snap_raw.get('job_id')!r})."
+        )
+    expected_files = snap_raw.get("files")
+    if not isinstance(expected_files, dict) or loaded.chapter_snapshot != expected_files:
+        raise RuntimeError(
+            f"Source immutability violation: chapters/{loaded.chapter_id} changed since original vision job started."
+        )
+
+    target_job_id = (job_id or str(snap_raw.get("job_id") or "")).strip()
+    if not target_job_id:
+        raise RuntimeError(f"Missing target job_id in {snap_path}; pass --job-id explicitly.")
+    logical_job_key = str(snap_raw.get("logical_job_key") or f"{loaded.series.slug}/{loaded.chapter_id}/{output_ns}")
+
+    if ledger_path.is_file():
+        ledger_raw = json.loads(ledger_path.read_text(encoding="utf-8"))
+        existing = ledger_raw.get(target_job_id) if isinstance(ledger_raw, dict) else None
+        if isinstance(existing, dict) and existing.get("status") == "COMPLETED":
+            raise GpuJobFailedError(f"Ledger entry '{target_job_id}' is already COMPLETED.")
+
+    req = VisionJobRequest(
+        job_id=target_job_id,
+        logical_job_key=logical_job_key,
+        series_dir=loaded.series_dir,
+        series_slug=loaded.series.slug,
+        chapter_id=loaded.chapter_id,
+        source_language=normalize_lang_code(loaded.chapter.language),
+        reading_direction=loaded.series.reading_direction,
+        image_paths=loaded.image_paths,
+        source_hashes=loaded.source_hashes,
+        output_dir=out_dir,
+        output_namespace=output_ns,
+        detector=detector,
+        mode="two_pass" if two_pass else "one_pass",
+        selected_pages=selected_pages,
+        reading_layout=reading_layout,  # type: ignore[arg-type]
+        series_tags=list(loaded.series.tags),
+        text_threshold=text_threshold,
+        box_threshold=box_threshold,
+    )
+
+    provider = kaggle_provider_instance or KaggleGpuProvider()
+    collect_res = provider.collect_completed_job(req, kernel_ref=kernel_ref)
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    if collect_res.outcome == "STILL_ACTIVE":
+        return {
+            "status": "STILL_ACTIVE",
+            "job_id": target_job_id,
+            "output_ns": output_ns,
+            "kernel_ref": collect_res.kernel_ref,
+            "remote_status": collect_res.remote_status,
+            "message": collect_res.message,
+        }
+
+    if collect_res.outcome == "REMOTE_TERMINATED":
+        if not mark_failed:
+            return {
+                "status": "REMOTE_TERMINATED",
+                "job_id": target_job_id,
+                "output_ns": output_ns,
+                "kernel_ref": collect_res.kernel_ref,
+                "remote_status": collect_res.remote_status,
+                "ledger_updated": False,
+                "message": (
+                    f"{collect_res.message} No local files modified because shared kernel slug may reflect "
+                    "a newer job; re-run with --mark-failed once verified."
+                ),
+            }
+        with _locked_ledger(ledger_path):
+            ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.is_file() else {}
+            prev = ledger.get(target_job_id, {}) if isinstance(ledger.get(target_job_id), dict) else {}
+            entry: dict[str, Any] = {
+                "execution_id": target_job_id,
+                "logical_job_key": logical_job_key,
+                "status": "FAILED",
+                "provider": "kaggle",
+                "reconciled_at": now_iso,
+                "reconciled_note": collect_res.message[:300],
+            }
+            if prev.get("error"):
+                entry["previous_error"] = prev["error"]
+            if prev.get("last_status"):
+                entry["previous_last_status"] = prev["last_status"]
+            ledger[target_job_id] = entry
+            atomic_write_json(loaded.series_dir, ledger_path, ledger)
+        atomic_write_json(
+            loaded.series_dir,
+            snap_path,
+            {
+                "schema_version": "kannimy-input-snapshot/1.0",
+                "job_id": target_job_id,
+                "logical_job_key": logical_job_key,
+                "status": "FAILED",
+                "artifact_sha256": None,
+                "files": expected_files,
+            },
+        )
+        return {
+            "status": "RECONCILED_FAILED",
+            "job_id": target_job_id,
+            "output_ns": output_ns,
+            "kernel_ref": collect_res.kernel_ref,
+            "remote_status": collect_res.remote_status,
+            "ledger_updated": True,
+            "message": collect_res.message,
+        }
+
+    res = collect_res.vision_result
+    assert res is not None
+    atomic_write_json(
+        loaded.series_dir,
+        snap_path,
+        {
+            "schema_version": "kannimy-input-snapshot/1.0",
+            "job_id": target_job_id,
+            "logical_job_key": logical_job_key,
+            "status": "COMPLETED",
+            "artifact_sha256": res.artifact.artifact_sha256,
+            "files": expected_files,
+        },
+    )
+    gpu_page_time_s = round(sum(float(p.timing_ms.get("total_ms", 0.0)) for p in res.artifact.pages) / 1000.0, 3)
+    vision_meta_path = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns, "vision_meta.json"))
+    atomic_write_json(
+        loaded.series_dir,
+        vision_meta_path,
+        {
+            "schema_version": "kannimy-vision-meta/1.0",
+            "job_id": res.job_id,
+            "artifact_sha256": res.artifact.artifact_sha256,
+            "provider": res.provider,
+            "gpu_time_s": None,
+            "gpu_page_time_s": gpu_page_time_s,
+            "provider_wall_time_s": None,
+            "estimated_cost_usd": None,
+            "cost_rate_usd_per_s": None,
+            "cost_rate_provenance": None,
+            "batch_count": 1,
+        },
+    )
+    with _locked_ledger(ledger_path):
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.is_file() else {}
+        prev = ledger.get(target_job_id, {}) if isinstance(ledger.get(target_job_id), dict) else {}
+        entry = {
+            "execution_id": target_job_id,
+            "logical_job_key": logical_job_key,
+            "status": "COMPLETED",
+            "provider": "kaggle",
+            "finished_at": now_iso,
+            "reconciled_at": now_iso,
+        }
+        if prev.get("error"):
+            entry["previous_error"] = prev["error"]
+        if prev.get("last_status"):
+            entry["previous_last_status"] = prev["last_status"]
+        ledger[target_job_id] = entry
+        atomic_write_json(loaded.series_dir, ledger_path, ledger)
+
+    return {
+        "status": "COLLECTED",
+        "job_id": res.job_id,
+        "provider": res.provider,
+        "output_ns": output_ns,
+        "kernel_ref": collect_res.kernel_ref,
+        "pages": len(res.artifact.pages),
+        "regions": len(res.artifact.regions),
+        "artifact_sha256": res.artifact.artifact_sha256,
+        "regions_path": str(res.regions_path),
+    }
 
 
 def run_prepare_stage(
