@@ -35,7 +35,7 @@ Từ thư mục gốc repo (Windows PowerShell 5.1):
 # Cài các gói local theo bản lock (không cần torch)
 python -m pip install -r requirements\local.lock.txt
 
-# Tùy chọn: cài cô lập 2 lệnh CLI (kannimy v0.2.0 & kannimy-crawler v0.1.0) bằng uv
+# Tùy chọn: cài cô lập 2 lệnh CLI (kannimy v0.3.0 & kannimy-crawler v0.1.0) bằng uv
 uv tool install --editable .
 uv tool install --editable .\tools\kannimy-crawler
 ```

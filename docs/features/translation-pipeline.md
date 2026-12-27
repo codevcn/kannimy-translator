@@ -1,6 +1,6 @@
 # Pipeline Dịch & Render Tiếng Việt (`translation-pipeline`)
 
-> **Áp dụng cho:** `src/kannimy/` (`kannimy` `v0.2.0`, upstream `manga-image-translator` commit `35bb0de1effe55e795188c072655808dad1b14c7`)
+> **Áp dụng cho:** `src/kannimy/` (`kannimy` `v0.3.0`, upstream `manga-image-translator` commit `35bb0de1effe55e795188c072655808dad1b14c7`)
 > **ADR liên quan:** [ADR-0001](../decisions/0001-upstream-flow-and-local-agent-handoff.md), [ADR-0002](../decisions/0002-gpu-providers-and-precision-policy.md), [ADR-0004](../decisions/0004-multichapter-continuity-and-render-overrides.md), [ADR-0005](../decisions/0005-isolated-external-cli-translation-adapters.md), [ADR-0006](../decisions/0006-user-fonts-and-rare-punctuation-borrowing.md)
 
 ## 1. Hành vi hiện hành
