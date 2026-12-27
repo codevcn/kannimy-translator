@@ -7,7 +7,9 @@ import hashlib
 import io
 import json
 import os
+import re
 import secrets
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -29,6 +31,7 @@ from .local_agent.continuity import (
     sanitize_story_summary,
     validate_completed_report,
     validate_continuity_for_target,
+    verify_render_overrides_on_disk,
     verify_rendered_outputs_exist,
 )
 from .local_agent.glossary import GlossaryManager
@@ -39,6 +42,7 @@ from .providers.gpu.mock_provider import MockGpuProvider
 from .providers.gpu.modal_provider import ModalGpuProvider
 from .providers.gpu.registry import GpuProviderRegistry, _locked_ledger
 from .rendering.font_registry import FontRegistry
+from .rendering.overrides import RenderOverrideEntry, load_render_overrides
 from .rendering.renderer import RenderConfig, render_page_regions
 from .reporting.compare import build_three_column_comparison
 from .vision.regions import verify_artifact_integrity
@@ -47,6 +51,7 @@ from .workspace import (
     _is_reparse_point,
     atomic_write_bytes,
     atomic_write_json,
+    compute_sha256,
     ensure_within_dir,
     load_and_validate_chapter,
     normalize_lang_code,
@@ -612,6 +617,13 @@ def run_continuity_export(
         output_ns=output_ns,
         expected_sha256_map=expected_sha_map,
     )
+    verify_render_overrides_on_disk(
+        loaded.series_dir,
+        loaded.chapter_id,
+        artifact,
+        report["metadata"],
+        output_ns=output_ns,
+    )
 
     # Recover effective glossary from active first chunk request (if any) and merge optional glossary_file.
     base_glossary: dict[str, str] = {}
@@ -696,6 +708,244 @@ def run_submit_stage(
     )
 
 
+_SAFE_NS_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_WIN_RESERVED_NAMES = {
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+}
+
+
+def _validate_safe_namespace(ns: str, label: str) -> str:
+    val = str(ns or "").strip()
+    if not _SAFE_NS_RE.match(val) or val.endswith("."):
+        raise ValueError(f"Invalid {label}: {ns!r} (expected single safe segment without trailing dot).")
+    if val.split(".")[0].upper() in _WIN_RESERVED_NAMES:
+        raise ValueError(f"Invalid {label}: {ns!r} (Windows reserved device name).")
+    return val
+
+
+def _validate_safe_asset_filename(name: str | None, label: str) -> str:
+    """Enforce single safe filename (no traversal, separators, drive prefix, trailing dot, or reserved names)."""
+    val = str(name or "")
+    if not val or val in (".", "..") or val.endswith((".", " ")):
+        raise ValueError(f"Invalid {label}: {name!r}")
+    if "/" in val or "\\" in val or ":" in val or "\x00" in val or ".." in val:
+        raise ValueError(f"Unsafe path characters in {label}: {name!r}")
+    if val.split(".")[0].upper() in _WIN_RESERVED_NAMES:
+        raise ValueError(f"Reserved device name in {label}: {name!r}")
+    return val
+
+
+def run_reuse_vision_stage(
+    series_dir: str | Path,
+    chapter_id: str,
+    *,
+    from_ns: str,
+    output_ns: str,
+) -> dict[str, Any]:
+    """
+    CPU-only reuse of a verified completed vision artifact into a fresh namespace (TR-07).
+    Validates raw un-resolved paths against symlinks/reparse points BEFORE resolution, verifies
+    source ledger/vision_meta/declared mask SHA-256 provenance, performs independent file copies,
+    never overwrites existing output_ns, never copies handoff/translated/compare/test_report/_jobs_ledger,
+    and writes vision_reuse.json.
+    """
+    src_ns = _validate_safe_namespace(from_ns, "--from-ns")
+    dst_ns = _validate_safe_namespace(output_ns, "--output-ns")
+    if src_ns == dst_ns:
+        raise ValueError(f"--output-ns ({dst_ns!r}) must differ from --from-ns ({src_ns!r}).")
+
+    loaded = load_and_validate_chapter(series_dir, chapter_id, verify_hashes=True)
+    # TR07-R1-A04: Check RAW un-resolved ancestors BEFORE calling resolve_output_path()!
+    raw_out_root = loaded.series_dir / "output"
+    raw_src_dir = raw_out_root / loaded.chapter_id / src_ns
+    raw_dst_dir = raw_out_root / loaded.chapter_id / dst_ns
+    _check_no_reparse_ancestors(raw_src_dir, loaded.series_dir)
+    _check_no_reparse_ancestors(raw_dst_dir, loaded.series_dir)
+    if not raw_src_dir.is_dir():
+        raise FileNotFoundError(f"Source vision namespace does not exist: {raw_src_dir}")
+    if raw_dst_dir.exists() or raw_dst_dir.is_symlink():
+        raise FileExistsError(f"Destination namespace already exists (refusing overwrite): {raw_dst_dir}")
+
+    src_dir = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, src_ns))
+    dst_dir = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, dst_ns))
+
+    regions_path = raw_src_dir / "regions.json"
+    clean_dir = raw_src_dir / "clean"
+    snap_path = raw_src_dir / "input_snapshot.json"
+    for p in (regions_path, clean_dir, snap_path):
+        if _is_reparse_point(p):
+            raise RuntimeError(f"Refusing symlink/reparse path: {p}")
+    if not regions_path.is_file() or not clean_dir.is_dir():
+        raise FileNotFoundError(f"Source namespace missing regions.json or clean/: {src_dir}")
+    artifact = RegionsArtifact.model_validate_json(regions_path.read_text(encoding="utf-8"))
+    verify_artifact_integrity(artifact, clean_dir=clean_dir, verify_clean_files=True)
+    snap_raw = verify_input_snapshot_against_disk(loaded, output_ns=src_ns, artifact=artifact)
+
+    # TR07-R1-A05 & TR07-R2-A04: Verify source vision_meta.json provenance (REQUIRED for non-mock).
+    is_mock = str(artifact.provider or "").strip().lower() == "mock"
+    vmeta_path = raw_src_dir / "vision_meta.json"
+    if not is_mock and not (vmeta_path.exists() or vmeta_path.is_symlink()):
+        raise RuntimeError(f"Missing required vision_meta.json for non-mock reuse: {vmeta_path}")
+    if vmeta_path.exists() or vmeta_path.is_symlink():
+        if _is_reparse_point(vmeta_path) or not vmeta_path.is_file():
+            raise RuntimeError(f"Refusing invalid/reparse vision_meta.json: {vmeta_path}")
+        vm = json.loads(vmeta_path.read_text(encoding="utf-8"))
+        if not isinstance(vm, dict):
+            raise RuntimeError("Source vision_meta.json must be a JSON object.")
+        if vm.get("job_id") != artifact.job_id:
+            raise RuntimeError("Source vision_meta.json job_id mismatch against regions.json.")
+        if str(vm.get("artifact_sha256") or "").lower() != str(artifact.artifact_sha256 or "").lower():
+            raise RuntimeError("Source vision_meta.json artifact_sha256 mismatch against regions.json.")
+        vm_provider = vm.get("provider")
+        if not is_mock and (not isinstance(vm_provider, str) or not vm_provider.strip()):
+            raise RuntimeError("Source vision_meta.json missing required provider for non-mock reuse.")
+        if vm_provider is not None and str(vm_provider).strip().lower() != str(artifact.provider).strip().lower():
+            raise RuntimeError("Source vision_meta.json provider mismatch against regions.json.")
+        # Historical vision_meta.json may omit output_namespace; validate if present.
+        if vm.get("output_namespace") not in (None, "", src_ns):
+            raise RuntimeError("Source vision_meta.json output_namespace mismatch.")
+
+    # Verify source ledger consistency for non-mock providers (never copy ledger into destination).
+    src_ledger_path = raw_src_dir / "_jobs_ledger.json"
+    expected_logical_key = f"{loaded.series.slug}/{loaded.chapter_id}/{src_ns}"
+    if not is_mock:
+        if _is_reparse_point(src_ledger_path) or not src_ledger_path.is_file():
+            raise RuntimeError(f"Missing or reparse source _jobs_ledger.json: {src_ledger_path}")
+        ledger = json.loads(src_ledger_path.read_text(encoding="utf-8"))
+        job_entry = ledger.get(artifact.job_id) if isinstance(ledger, dict) else None
+        if not isinstance(job_entry, dict) or job_entry.get("status") != "COMPLETED":
+            raise RuntimeError(f"Source ledger does not show COMPLETED job '{artifact.job_id}'.")
+        if str(job_entry.get("provider") or "").strip().lower() != str(artifact.provider or "").strip().lower():
+            raise RuntimeError(f"Source ledger provider mismatch for job '{artifact.job_id}'.")
+        snap_logical = snap_raw.get("logical_job_key")
+        ledg_logical = job_entry.get("logical_job_key")
+        if not isinstance(snap_logical, str) or not snap_logical.strip():
+            raise RuntimeError("Source input_snapshot.json missing required logical_job_key for non-mock reuse.")
+        if not isinstance(ledg_logical, str) or not ledg_logical.strip():
+            raise RuntimeError(f"Source ledger missing required logical_job_key for job '{artifact.job_id}'.")
+        if ledg_logical != snap_logical or snap_logical != expected_logical_key:
+            raise RuntimeError(
+                f"Source logical_job_key mismatch for job '{artifact.job_id}': "
+                f"ledger={ledg_logical!r}, snapshot={snap_logical!r}, expected={expected_logical_key!r}."
+            )
+
+    # Stage independent copies into a temporary sibling directory, verify, then atomically rename.
+    stage_dir = dst_dir.parent / f".reuse_tmp_{dst_ns}_{secrets.token_hex(4)}"
+    stage_dir.mkdir(parents=True, exist_ok=False)
+    copied_hashes: dict[str, str] = {}
+    try:
+        for fname in ("regions.json", "input_snapshot.json", "vision_meta.json"):
+            sp = raw_src_dir / fname
+            if fname == "vision_meta.json" and not sp.is_file():
+                continue
+            if _is_reparse_point(sp):
+                raise RuntimeError(f"Refusing symlink/reparse file: {sp}")
+            dp = stage_dir / fname
+            shutil.copyfile(sp, dp)
+            copied_hashes[fname] = compute_sha256(dp)
+
+        dst_clean = stage_dir / "clean"
+        dst_clean.mkdir(parents=True, exist_ok=True)
+        declared_masks: list[tuple[str, str]] = []
+        for page in artifact.pages:
+            clean_name = _validate_safe_asset_filename(page.clean_filename, f"clean_filename ({page.page_id})")
+            sp_img = ensure_within_dir(clean_dir / clean_name, clean_dir, label="source_clean_image")
+            if _is_reparse_point(clean_dir / clean_name) or not sp_img.is_file():
+                raise RuntimeError(f"Missing or reparse clean image: {sp_img}")
+            dp_img = ensure_within_dir(dst_clean / clean_name, dst_clean, label="dest_clean_image")
+            shutil.copyfile(sp_img, dp_img)
+            copied_hashes[f"clean/{clean_name}"] = compute_sha256(dp_img)
+            if page.mask_filename:
+                mask_name = _validate_safe_asset_filename(page.mask_filename, f"mask_filename ({page.page_id})")
+                if not isinstance(page.mask_sha256, str) or not re.match(r"^[0-9a-fA-F]{64}$", page.mask_sha256):
+                    raise RuntimeError(
+                        f"Page '{page.page_id}' declares mask_filename '{mask_name}' without valid mask_sha256."
+                    )
+                declared_masks.append((mask_name, page.mask_sha256))
+
+        src_masks = raw_src_dir / "masks"
+        if declared_masks:
+            if _is_reparse_point(src_masks) or not src_masks.is_dir():
+                raise RuntimeError(f"Source masks/ directory missing or reparse while artifact declares masks: {src_masks}")
+            dst_masks = stage_dir / "masks"
+            dst_masks.mkdir(parents=True, exist_ok=True)
+            for mname, expected_msha in declared_masks:
+                sp_raw_m = src_masks / mname
+                if _is_reparse_point(sp_raw_m):
+                    raise RuntimeError(f"Refusing symlink/reparse mask file: {sp_raw_m}")
+                sp_m = ensure_within_dir(sp_raw_m, src_masks, label="source_mask_file")
+                if not sp_m.is_file():
+                    raise RuntimeError(f"Declared mask file missing: {sp_m}")
+                actual_msha = compute_sha256(sp_m)
+                if actual_msha.lower() != expected_msha.lower():
+                    raise RuntimeError(f"Declared mask SHA-256 mismatch for '{mname}': {actual_msha} != {expected_msha}")
+                dp_m = ensure_within_dir(dst_masks / mname, dst_masks, label="dest_mask_file")
+                shutil.copyfile(sp_m, dp_m)
+                if compute_sha256(dp_m).lower() != actual_msha.lower():
+                    raise RuntimeError(f"Copied mask SHA-256 verification failed for '{mname}'.")
+                copied_hashes[f"masks/{mname}"] = actual_msha
+        elif src_masks.is_dir() and not _is_reparse_point(src_masks):
+            dst_masks = stage_dir / "masks"
+            dst_masks.mkdir(parents=True, exist_ok=True)
+            for mp in sorted(src_masks.iterdir()):
+                if _is_reparse_point(mp):
+                    raise RuntimeError(f"Refusing symlink/reparse mask file: {mp}")
+                if mp.is_file():
+                    dp_m = dst_masks / mp.name
+                    shutil.copyfile(mp, dp_m)
+                    copied_hashes[f"masks/{mp.name}"] = compute_sha256(dp_m)
+
+        # Verify copied artifact, snapshot, and clean integrity before publish
+        dst_art = RegionsArtifact.model_validate_json((stage_dir / "regions.json").read_text(encoding="utf-8"))
+        verify_artifact_integrity(dst_art, clean_dir=dst_clean, verify_clean_files=True)
+        dst_snap = json.loads((stage_dir / "input_snapshot.json").read_text(encoding="utf-8"))
+        if dst_snap.get("status") != "COMPLETED" or dst_snap.get("job_id") != dst_art.job_id:
+            raise RuntimeError("Copied input_snapshot.json verification failed before publish.")
+        if str(dst_snap.get("artifact_sha256") or "").lower() != str(dst_art.artifact_sha256 or "").lower():
+            raise RuntimeError("Copied input_snapshot.json artifact_sha256 mismatch before publish.")
+
+        reuse_meta = {
+            "schema_version": "kannimy-vision-reuse/1.0",
+            "series_slug": loaded.series.slug,
+            "chapter_id": loaded.chapter_id,
+            "source_output_ns": src_ns,
+            "target_output_ns": dst_ns,
+            "source_job_id": artifact.job_id,
+            "logical_job_key": snap_raw.get("logical_job_key"),
+            "source_provider": artifact.provider,
+            "artifact_sha256": artifact.artifact_sha256,
+            "incremental_gpu_cost_usd": 0.0,
+            "copied_files_sha256": copied_hashes,
+            "reused_at": datetime.now(timezone.utc).isoformat(),
+        }
+        _write_json_exclusive(stage_dir / "vision_reuse.json", reuse_meta)
+
+        if raw_dst_dir.exists() or raw_dst_dir.is_symlink():
+            raise FileExistsError(f"Destination namespace appeared concurrently: {raw_dst_dir}")
+        os.rename(stage_dir, dst_dir)
+    except Exception:
+        if stage_dir.exists():
+            shutil.rmtree(stage_dir, ignore_errors=True)
+        raise
+
+    return {
+        "status": "REUSED",
+        "chapter_id": loaded.chapter_id,
+        "source_output_ns": src_ns,
+        "output_ns": dst_ns,
+        "source_job_id": artifact.job_id,
+        "source_provider": artifact.provider,
+        "pages": len(artifact.pages),
+        "regions": len(artifact.regions),
+        "artifact_sha256": artifact.artifact_sha256,
+        "incremental_gpu_cost_usd": 0.0,
+        "copied_files": len(copied_hashes),
+        "output_dir": str(dst_dir),
+    }
+
+
 def run_resume_stage(
     series_dir: str | Path,
     chapter_id: str,
@@ -705,6 +955,7 @@ def run_resume_stage(
     overflow_policy: str = "error",
     min_font_size: int | None = None,
     output_ns: str | None = None,
+    render_overrides_path: str | Path | None = None,
     font_registry: FontRegistry | None = None,
 ) -> TestReport:
     """
@@ -722,6 +973,31 @@ def run_resume_stage(
     # T1-B03 / R3-B02: Verify artifact hash, clean PNG hashes, AND snapshot-to-artifact execution binding!
     verify_artifact_integrity(artifact, clean_dir=clean_dir, verify_clean_files=True)
     verify_input_snapshot_against_disk(loaded, output_ns=output_ns, artifact=artifact)
+
+    preserved_overrides: dict[str, RenderOverrideEntry] | None = None
+    render_overrides_sha256: str | None = None
+    expected_ov_path = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns, "render_overrides.json"))
+    raw_expected_ov = (
+        loaded.series_dir / "output" / loaded.chapter_id / "render_overrides.json"
+        if not output_ns
+        else loaded.series_dir / "output" / loaded.chapter_id / output_ns / "render_overrides.json"
+    )
+    if render_overrides_path is not None:
+        raw_ov_path = Path(render_overrides_path)
+        _check_no_reparse_ancestors(raw_ov_path, loaded.series_dir)
+        if os.path.normcase(os.path.abspath(str(raw_ov_path))) != os.path.normcase(os.path.abspath(str(expected_ov_path))):
+            raise ValueError(
+                f"--render-overrides must point to committed namespace file '{expected_ov_path}' (got '{raw_ov_path}')."
+            )
+        preserved_overrides, render_overrides_sha256 = load_render_overrides(
+            expected_ov_path, artifact, output_ns=output_ns
+        )
+    elif raw_expected_ov.exists() or raw_expected_ov.is_symlink():
+        # TR07-R2-A02: Never silently ignore a committed render_overrides.json when flag is omitted.
+        raise ValueError(
+            f"Committed render_overrides.json exists at '{raw_expected_ov}'. "
+            "Pass --render-overrides explicitly or remove/use a fresh namespace."
+        )
 
     handoff = AntigravityHandoffAdapter()
     translations_by_id = handoff.load_merged_translations(
@@ -742,17 +1018,30 @@ def run_resume_stage(
 
     compare_files: list[str] = []
     translated_sha256: dict[str, str] = {}
+    render_meta: dict[str, Any] = {
+        "rendered_region_count": 0,
+        "preserved_region_count": 0,
+        "preserved_source_regions": [],
+        "compact_fallback_regions": [],
+        "expanded_regions": [],
+    }
     for page in artifact.pages:
         if not page.clean_filename:
             raise FileNotFoundError(f"Page {page.page_id} has no clean image; cannot render.")
         clean_path = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns, "clean", page.clean_filename))
-        with Image.open(clean_path) as im_clean:
+        orig_path = loaded.chapter_dir / page.source_filename
+        src_page_sha = loaded.source_hashes.get(page.source_filename, "")
+        with Image.open(clean_path) as im_clean, Image.open(orig_path) as im_src:
             rendered_im, _ = render_page_regions(
                 im_clean,
                 regions_by_page.get(page.page_id, []),
                 translations_by_id,
                 freg,
                 config=rcfg,
+                source_image=im_src,
+                preserved_overrides=preserved_overrides,
+                source_page_sha256=src_page_sha,
+                render_meta_out=render_meta,
             )
         buf = io.BytesIO()
         rendered_im.save(buf, format="PNG")
@@ -802,6 +1091,11 @@ def run_resume_stage(
             vision_meta = raw_vm
     gpu_page_time_s = round(sum(float(p.timing_ms.get("total_ms", 0.0)) for p in artifact.pages) / 1000.0, 3)
 
+    vision_reuse_path = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns, "vision_reuse.json"))
+    reused_vision_meta: dict[str, Any] | None = None
+    if vision_reuse_path.is_file():
+        reused_vision_meta = json.loads(vision_reuse_path.read_text(encoding="utf-8"))
+
     report = TestReport(
         series_slug=loaded.series.slug,
         chapter_id=loaded.chapter_id,
@@ -831,6 +1125,13 @@ def run_resume_stage(
             "semantic_continuations_count": len(sem_continuations),
             "handoff_revision_sha256": handoff_rev,
             "translated_sha256": translated_sha256,
+            "render_overrides_sha256": render_overrides_sha256,
+            "rendered_region_count": render_meta["rendered_region_count"],
+            "preserved_region_count": render_meta["preserved_region_count"],
+            "preserved_source_regions": render_meta["preserved_source_regions"],
+            "compact_fallback_regions": render_meta["compact_fallback_regions"],
+            "expanded_regions": render_meta["expanded_regions"],
+            "reused_vision": reused_vision_meta,
             "gpu_page_time_s": gpu_page_time_s,
             "provider_wall_time_s": vision_meta.get("provider_wall_time_s"),
             "cost_rate_usd_per_s": vision_meta.get("cost_rate_usd_per_s"),

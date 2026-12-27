@@ -330,6 +330,109 @@ def verify_rendered_outputs_exist(
             raise ContinuityError(f"Corrupt or unreadable translated PNG '{out_png}': {exc}") from exc
 
 
+_ALLOWED_PRESERVE_REASONS = {
+    "cover_credit",
+    "decorative_mark",
+    "background_sign",
+    "embedded_artwork_text",
+    "known_ocr_error",
+}
+
+
+def verify_render_overrides_on_disk(
+    series_dir: str | Path,
+    chapter_id: str,
+    artifact: RegionsArtifact,
+    report_metadata: dict[str, Any],
+    *,
+    output_ns: str | None = None,
+) -> None:
+    """
+    Fail-closed binding between TestReport preservation audit metadata and the committed
+    render_overrides.json file inside the chapter namespace (TR07-R1-A02).
+    """
+    pres_count = report_metadata.get("preserved_region_count", 0)
+    pres_list = report_metadata.get("preserved_source_regions")
+    ov_sha = report_metadata.get("render_overrides_sha256")
+    ov_raw = (
+        Path(series_dir) / "output" / chapter_id / "render_overrides.json"
+        if (output_ns is None or output_ns == "")
+        else Path(series_dir) / "output" / chapter_id / output_ns / "render_overrides.json"
+    )
+    if pres_count == 0:
+        if pres_list not in (None, []) or ov_sha is not None:
+            raise ContinuityError(
+                "test_report.json has preserved_region_count=0 but non-empty preserved_source_regions or render_overrides_sha256."
+            )
+        # TR07-R2-A02: Prevent silently bypassing a committed render_overrides.json by deleting report metadata.
+        if ov_raw.exists() or ov_raw.is_symlink():
+            raise ContinuityError(
+                f"Committed render_overrides.json exists at '{ov_raw}' while test_report.json reports no preserved regions."
+            )
+        return
+
+    if _is_reparse_point(ov_raw) or not ov_raw.is_file():
+        raise ContinuityError(
+            f"Missing or reparse render_overrides.json required for preserved regions: {ov_raw}"
+        )
+    ov_path = resolve_output_path(Path(series_dir), *_ns_parts(chapter_id, output_ns, "render_overrides.json"))
+    from ..rendering.overrides import build_restoration_mask, load_render_overrides
+    import numpy as np
+
+    try:
+        overrides, disk_sha = load_render_overrides(ov_path, artifact, output_ns=output_ns)
+    except Exception as exc:
+        raise ContinuityError(f"Invalid committed render_overrides.json at {ov_path}: {exc}") from exc
+    if disk_sha.lower() != str(ov_sha).lower():
+        raise ContinuityError(
+            f"render_overrides.json SHA-256 mismatch: disk='{disk_sha}' != report='{ov_sha}'."
+        )
+    assert isinstance(pres_list, list)
+    audit_by_id = {item["region_id"]: item for item in pres_list}
+    if set(audit_by_id.keys()) != set(overrides.keys()):
+        raise ContinuityError(
+            "test_report.json preserved_source_regions region IDs do not match committed render_overrides.json."
+        )
+    region_map = {r.region_id: r for r in artifact.regions}
+    page_map = {p.page_id: p for p in artifact.pages}
+    for rid, entry in overrides.items():
+        rec = audit_by_id[rid]
+        if (
+            rec.get("action") != entry.action
+            or rec.get("reason") != entry.reason
+            or rec.get("note") != entry.note
+        ):
+            raise ContinuityError(
+                f"test_report.json preserved region '{rid}' does not match committed render_overrides.json."
+            )
+        # TR07-R2-A01: Recompute & verify page_id, source_text, source_page_sha256, restoration mask hash, and pixel count.
+        reg = region_map.get(rid)
+        if reg is None or reg.page_id not in page_map:
+            raise ContinuityError(f"Preserved region '{rid}' missing valid RegionRecord/PageVisionResult.")
+        pg = page_map[reg.page_id]
+        if rec.get("page_id") != reg.page_id:
+            raise ContinuityError(
+                f"Preserved region '{rid}' page_id mismatch: audit={rec.get('page_id')!r} != artifact={reg.page_id!r}."
+            )
+        if rec.get("source_text") != reg.source_text:
+            raise ContinuityError(f"Preserved region '{rid}' source_text mismatch against regions.json.")
+        if str(rec.get("source_page_sha256") or "").lower() != str(pg.source_sha256 or "").lower():
+            raise ContinuityError(
+                f"Preserved region '{rid}' source_page_sha256 mismatch against PageVisionResult."
+            )
+        mask = build_restoration_mask(reg, pg.height, pg.width, expand_px=2)
+        expected_pixels = int(mask.sum())
+        expected_mask_sha = hashlib.sha256(np.packbits(mask.astype(np.uint8)).tobytes()).hexdigest()
+        if rec.get("restored_pixels") != expected_pixels:
+            raise ContinuityError(
+                f"Preserved region '{rid}' restored_pixels mismatch: audit={rec.get('restored_pixels')} != expected={expected_pixels}."
+            )
+        if str(rec.get("restoration_mask_sha256") or "").lower() != expected_mask_sha.lower():
+            raise ContinuityError(
+                f"Preserved region '{rid}' restoration_mask_sha256 mismatch against recomputed restoration mask."
+            )
+
+
 def validate_completed_report(
     report: Any,
     *,
@@ -396,6 +499,45 @@ def validate_completed_report(
                 f"test_report.json metadata.translated_sha256 missing or invalid hash for page '{fn}'."
             )
         normalized_sha_map[fn] = sha_map[fn].lower()
+    pres_count = metadata.get("preserved_region_count", 0)
+    if not isinstance(pres_count, int) or isinstance(pres_count, bool) or pres_count < 0:
+        raise ContinuityError(f"test_report.json invalid metadata.preserved_region_count: {pres_count!r}")
+    ov_sha = metadata.get("render_overrides_sha256")
+    pres_list = metadata.get("preserved_source_regions")
+    if pres_count == 0:
+        if pres_list not in (None, []) or ov_sha is not None:
+            raise ContinuityError(
+                "test_report.json has preserved_region_count=0 but non-empty preserved_source_regions or render_overrides_sha256."
+            )
+    else:
+        if not isinstance(ov_sha, str) or not _SHA256_HEX_RE.match(ov_sha):
+            raise ContinuityError(
+                "test_report.json has preserved_region_count > 0 without valid metadata.render_overrides_sha256."
+            )
+        if not isinstance(pres_list, list) or len(pres_list) != pres_count:
+            raise ContinuityError(
+                "test_report.json metadata.preserved_source_regions does not match preserved_region_count."
+            )
+        valid_rids = {r.region_id for r in artifact.regions}
+        seen_rids: set[str] = set()
+        for item in pres_list:
+            if not isinstance(item, dict):
+                raise ContinuityError("test_report.json preserved_source_regions contains non-object/null entry.")
+            rid = item.get("region_id")
+            if not isinstance(rid, str) or rid not in valid_rids or rid in seen_rids:
+                raise ContinuityError(f"Invalid or duplicate preserved region_id in test_report.json: {rid!r}")
+            seen_rids.add(rid)
+            if item.get("action") != "preserve_source" or item.get("reason") not in _ALLOWED_PRESERVE_REASONS:
+                raise ContinuityError(f"Invalid preserve_source action/reason for region '{rid}'.")
+            if not isinstance(item.get("note"), str) or not item["note"].strip():
+                raise ContinuityError(f"Missing preserve_source note for region '{rid}'.")
+            for hkey in ("source_page_sha256", "restoration_mask_sha256"):
+                hv = item.get(hkey)
+                if not isinstance(hv, str) or not _SHA256_HEX_RE.match(hv):
+                    raise ContinuityError(f"Invalid {hkey} for preserved region '{rid}'.")
+            rp = item.get("restored_pixels")
+            if not isinstance(rp, int) or isinstance(rp, bool) or rp <= 0:
+                raise ContinuityError(f"Invalid restored_pixels for preserved region '{rid}'.")
     return normalized_sha_map
 
 
@@ -512,6 +654,13 @@ def verify_continuity_source_on_disk(
         artifact,
         output_ns=src_ns,
         expected_sha256_map=expected_sha_map,
+    )
+    verify_render_overrides_on_disk(
+        sdir,
+        snapshot.source_chapter_id,
+        artifact,
+        report["metadata"],
+        output_ns=src_ns,
     )
 
 

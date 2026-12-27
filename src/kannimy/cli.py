@@ -15,6 +15,7 @@ from .pipeline import (
     run_kaggle_collect,
     run_prepare_stage,
     run_resume_stage,
+    run_reuse_vision_stage,
     run_submit_stage,
     run_vision_stage,
     validate_workspace,
@@ -87,6 +88,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_res.add_argument("--font", default=None, help="Font ID from assets/fonts/registry.json.")
     p_res.add_argument("--compare", action="store_true", help="Also emit 3-column Original|Clean|Translated images.")
     p_res.add_argument("--min-font-size", type=int, default=None, help="Override [rendering].min_font_size from configs/default.toml.")
+    p_res.add_argument("--render-overrides", default=None, help="Optional kannimy-render-overrides/1.0 JSON for explicit source preservation.")
+
+    p_rv = sub.add_parser("reuse-vision", help="CPU-only copy of a verified completed vision artifact into a fresh namespace.")
+    p_rv.add_argument("series_dir")
+    p_rv.add_argument("--chapter", required=True)
+    p_rv.add_argument("--from-ns", required=True, help="Existing completed source output namespace.")
+    p_rv.add_argument("--output-ns", required=True, help="Fresh target output namespace (refuses overwrite).")
 
     p_kcol = sub.add_parser(
         "kaggle-collect",
@@ -264,8 +272,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                 emit_compare=args.compare,
                 min_font_size=args.min_font_size,
                 output_ns=args.output_ns,
+                render_overrides_path=args.render_overrides,
             )
             print(json.dumps(report.model_dump(), ensure_ascii=False, indent=2))
+            return 0
+
+        if args.command == "reuse-vision":
+            summary = run_reuse_vision_stage(
+                args.series_dir,
+                args.chapter,
+                from_ns=args.from_ns,
+                output_ns=args.output_ns,
+            )
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
             return 0
 
         if args.command == "kaggle-collect":
