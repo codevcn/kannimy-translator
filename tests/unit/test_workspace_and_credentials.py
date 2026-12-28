@@ -34,50 +34,25 @@ from kannimy.workspace import (
     verify_source_immutability,
 )
 
-TEST_SERIES_DIR = Path(r"D:\D-Personal\projects-ver-later\comic-translator\for-testing\yume-de-furarete-hajimaru-yuri")
+_REAL_ROOT = os.environ.get("KANNIMY_REAL_TEST_SERIES_ROOT")
+TEST_SERIES_DIR = Path(_REAL_ROOT) / "yume-de-furarete-hajimaru-yuri" if _REAL_ROOT else None
+
+
+from factories import make_series
 
 
 def _make_sample_series(root: Path, *, unicode_name: bool = True) -> tuple[Path, Path]:
-    series_dir = root / ("Truyện tiếng Việt (Có dấu cách)" if unicode_name else "sample-series")
-    chapter_dir = series_dir / "chapters" / "chapter_1"
-    chapter_dir.mkdir(parents=True)
-
-    assets = []
-    for idx, fname in enumerate(("001.png", "002.png", "010.png")):
-        img_path = chapter_dir / fname
-        img = Image.new("RGB", (64, 96), color=(255, 255, 255))
-        img.save(img_path, format="PNG")
-        assets.append({
-            "index": idx,
-            "filename": fname,
-            "width": 64,
-            "height": 96,
-            "size_bytes": img_path.stat().st_size,
-            "sha256": compute_sha256(img_path),
-        })
-
-    (series_dir / "series.json").write_text(
-        json.dumps({
-            "schema_version": "kannimy-series/1.0",
-            "title": "Sample Series",
-            "slug": "sample-series",
-            "reading_direction": "rtl",
-            "target_language": "vi",
-            "tags": ["Romance", "School Life"],
-        }, ensure_ascii=False, indent=2),
-        encoding="utf-8",
+    built = make_series(
+        root,
+        folder_name="Truyện tiếng Việt (Có dấu cách)" if unicode_name else "sample-series",
+        slug="sample-series",
+        title="Sample Series",
+        tags=("Romance", "School Life"),
+        lore_text=None,
+        filenames=("001.png", "002.png", "010.png"),
+        image_size=(64, 96),
     )
-    (chapter_dir / "chapter.json").write_text(
-        json.dumps({
-            "schema_version": "kannimy-chapter/1.0",
-            "chapter_number": "1",
-            "language": "en",
-            "page_count": len(assets),
-            "assets": assets,
-        }, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    return series_dir, chapter_dir
+    return built.series_dir, built.chapter_dir
 
 
 def test_c1_project_structure_and_provenance():
@@ -199,9 +174,10 @@ def test_c2_rejects_bad_hash_dimension_and_m1_a01_metadata(tmp_path: Path):
         load_and_validate_chapter(series_dir, "chapter_1", verify_hashes=True)
 
 
+@pytest.mark.live_local_data
 def test_c2_real_chapter_56_read_only():
-    if not TEST_SERIES_DIR.is_dir():
-        pytest.skip("Real test series folder not present")
+    if TEST_SERIES_DIR is None or not TEST_SERIES_DIR.is_dir():
+        pytest.skip("Set KANNIMY_REAL_TEST_SERIES_ROOT to run real local series check.")
     loaded = load_and_validate_chapter(TEST_SERIES_DIR, "chapter_56", verify_hashes=True)
     assert loaded.series.reading_direction == "rtl"
     assert loaded.chapter.language == "en"

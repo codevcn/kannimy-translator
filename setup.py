@@ -13,6 +13,7 @@ _BUNDLE_DIRS = (
     "configs",
     "assets/fonts",
     "assets/vi_pack",
+    "workers",
 )
 _BUNDLE_FILES = (
     "LICENSE",

@@ -50,43 +50,21 @@ from kannimy.vision.upstream_bridge import (
 from kannimy.workspace import PathSecurityError, compute_sha256
 
 
+from factories import make_series
+
+
 def _make_series(root: Path, pages: int = 2) -> tuple[Path, list[Path], dict[str, str]]:
-    sdir = root / "series"
-    cdir = sdir / "chapters" / "chapter_1"
-    cdir.mkdir(parents=True)
-    paths: list[Path] = []
-    hashes: dict[str, str] = {}
-    assets = []
-    for i in range(pages):
-        fname = f"{i + 1:03d}.png"
-        p = cdir / fname
-        Image.new("RGB", (240, 320), (255, 255, 255)).save(p, format="PNG")
-        sha = compute_sha256(p)
-        paths.append(p)
-        hashes[fname] = sha
-        assets.append({"index": i, "filename": fname, "width": 240, "height": 320, "size_bytes": p.stat().st_size, "sha256": sha})
-    (sdir / "series.json").write_text(
-        json.dumps({
-            "schema_version": "kannimy-series/1.0",
-            "title": "RegTest",
-            "slug": "regtest",
-            "reading_direction": "rtl",
-            "target_language": "vi",
-            "tags": ["Romance", "School Life"],
-        }),
-        encoding="utf-8",
+    built = make_series(
+        root,
+        folder_name="series",
+        slug="regtest",
+        title="RegTest",
+        tags=("Romance", "School Life"),
+        lore_text=None,
+        pages=pages,
+        image_size=(240, 320),
     )
-    (cdir / "chapter.json").write_text(
-        json.dumps({
-            "schema_version": "kannimy-chapter/1.0",
-            "chapter_number": "1",
-            "language": "en",
-            "page_count": pages,
-            "assets": assets,
-        }),
-        encoding="utf-8",
-    )
-    return sdir, paths, hashes
+    return built.series_dir, built.image_paths, built.source_hashes
 
 
 def test_t1_b01_mock_provider_blocks_symlink_output_attack(tmp_path: Path):

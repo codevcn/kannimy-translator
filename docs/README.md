@@ -7,6 +7,7 @@ Cấu trúc tài liệu 2 lớp theo chuẩn `project-docs-organization`, tách 
 - **Tổng quan & bắt đầu nhanh:** [../README.md](../README.md)
 - **Quy tắc cho AI Agent:** [../AGENTS.md](../AGENTS.md)
 - **Lộ trình & backlog:** [roadmap.md](./roadmap.md)
+- **Hướng dẫn kiểm thử:** [testing.md](./testing.md)
 - **Giấy phép & nguồn gốc bên thứ ba:** [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), [../LICENSE](../LICENSE)
 
 ### Đặc tả tính năng (`docs/features/`)

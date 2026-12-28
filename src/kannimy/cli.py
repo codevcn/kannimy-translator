@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 from typing import Sequence
 
 from .config import CredentialError, load_kannimy_env, redact_secrets
-from .local_agent.subprocess_runner import redact_cli_text
 from .pipeline import (
     get_chapter_status,
     run_continuity_export,
@@ -19,7 +17,6 @@ from .pipeline import (
     run_resume_stage,
     run_reuse_vision_stage,
     run_submit_stage,
-    run_translate_stage,
     run_vision_stage,
     validate_workspace,
 )
@@ -69,27 +66,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_prep.add_argument("--agent", default="antigravity_handoff")
     p_prep.add_argument("--continuity", default=None, help="Optional prior chapter continuity snapshot JSON path.")
     p_prep.add_argument("--glossary", default=None, help="Optional glossary JSON file mapping source -> target.")
-
-    p_tr = sub.add_parser(
-        "translate",
-        help="Run a local non-interactive AI CLI sequentially over pending handoff chunks (no GPU, no .env load).",
-    )
-    p_tr.add_argument("series_dir")
-    p_tr.add_argument("--chapter", required=True)
-    p_tr.add_argument("--output-ns", default=None, help="Optional output sub-namespace (e.g. codex_v1, generic_v1).")
-    p_tr.add_argument("--agent", default="codex_cli", choices=("generic_cmd", "codex_cli"))
-    p_tr.add_argument("--cmd-file", default=None, help="JSON file containing argv list (required for generic_cmd).")
-    p_tr.add_argument("--input-mode", default=None, choices=("stdin", "file"), help="Prompt delivery mode (default: stdin).")
-    p_tr.add_argument("--output-mode", default=None, choices=("stdout", "file"), help="Response capture mode (default: stdout for generic_cmd, file for codex_cli).")
-    p_tr.add_argument("--timeout-s", type=float, default=300.0, help="Per-attempt timeout in seconds (default: 300).")
-    p_tr.add_argument("--retries", type=int, default=1, help="Max retries for eligible response/validation errors (0-3, default: 1).")
-    p_tr.add_argument("--max-output-bytes", type=int, default=4194304, help="Max stdout/stderr/output-file bytes (default: 4 MiB).")
-    p_tr.add_argument("--model", default=None, help="Optional model override (codex_cli preset).")
-    p_tr.add_argument("--codex-exe", default=None, help="Optional absolute path to native codex.exe (codex_cli preset).")
-    p_tr.add_argument("--pass-env", action="append", default=[], help="Explicit non-denied env var name to forward (repeatable).")
-    p_tr.add_argument("--continuity", default=None, help="Optional prior chapter continuity snapshot JSON (applied when creating handoff).")
-    p_tr.add_argument("--glossary", default=None, help="Optional glossary JSON file (applied when creating handoff).")
-    p_tr.add_argument("--dry-run", action="store_true", help="Read-only plan without creating handoff, modifying state, or spawning AI CLI.")
 
     p_cexp = sub.add_parser(
         "continuity-export",
@@ -178,15 +154,26 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _ensure_utf8_stdio() -> None:
+    """Reconfigure stdout/stderr to UTF-8 so Vietnamese JSON never fails on cp1252 consoles."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8")
+            except Exception:
+                pass
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    _ensure_utf8_stdio()
     parser = build_parser()
     args = parser.parse_args(argv)
 
     # T1-B02: Fail-closed credential loading!
     # Missing .env returns {} cleanly; malformed/conflicting credentials MUST block cloud execution
     # and fail fast instead of being silently swallowed.
-    # TR-06 / user fonts: `translate` and `fonts` MUST NOT read .env credentials.
-    if args.command not in ("translate", "fonts"):
+    # User fonts: `fonts` MUST NOT read .env credentials.
+    if args.command != "fonts":
         try:
             load_kannimy_env()
         except CredentialError as exc:
@@ -285,28 +272,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                         if prov.get("gap_warning"):
                             payload["gap_warning"] = prov["gap_warning"]
             print(json.dumps(payload, ensure_ascii=False, indent=2))
-            return 0
-
-        if args.command == "translate":
-            result = run_translate_stage(
-                args.series_dir,
-                args.chapter,
-                agent_name=args.agent,
-                output_ns=args.output_ns,
-                cmd_file=args.cmd_file,
-                input_mode=args.input_mode,
-                output_mode=args.output_mode,
-                timeout_s=args.timeout_s,
-                max_retries=args.retries,
-                max_output_bytes=args.max_output_bytes,
-                model=args.model,
-                codex_exe=args.codex_exe,
-                pass_env=args.pass_env,
-                continuity_path=args.continuity,
-                glossary_path=args.glossary,
-                dry_run=args.dry_run,
-            )
-            print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0
 
         if args.command == "continuity-export":
@@ -419,10 +384,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         return 2
     except Exception as exc:
-        if args.command == "translate":
-            err_msg = redact_cli_text(str(exc), env_for_redaction=os.environ, pass_env=args.pass_env)
-        else:
-            err_msg = redact_secrets(str(exc))
+        err_msg = redact_secrets(str(exc))
         print(json.dumps({"status": "ERROR", "error": err_msg}, ensure_ascii=False), file=sys.stderr)
         return 1
 

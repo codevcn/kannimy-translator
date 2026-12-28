@@ -72,9 +72,9 @@ Common `strict_validator.py` errors:
 
 ## Provider & Rendering Config Highlights
 
-- **`configs/modal.toml`:** Modal L4 (`app_name = "kannimy-vision"`, `volume_name = "kannimy-models"`), `lama = "bf16"`, `max_batch_pages = 24`, `max_batch_bytes = 41943040` (40 MiB), `allow_auto_fallback = false`.
+- **`configs/modal.toml`:** Modal L4 (`app_name = "kannimy-vision"`, `volume_name = "kannimy-models"`), `lama = "bf16"`, `max_batch_pages = 24`, `max_batch_bytes = 41943040` (40 MiB), `allow_auto_fallback = false`, `[billing].gpu_rate_usd_per_s = 0.000206` (GPU-only estimate; CPU/memory billed separately).
 - **`configs/kaggle.toml`:** Kaggle T4 (`NvidiaTeslaT4`, `gpu_count = 1`), `lama = "fp32"` (mandatory — T4 lacks native BF16), `queue_timeout_s = 600`, `run_timeout_s = 1800`.
-- **`configs/default.toml`:** `target_language = "VIN"`, `supported_source_languages = ["JPN", "CHS", "CHT", "ENG", "KOR"]`, `default_font_id = "be_vietnam_pro"` (registered in `assets/fonts/registry.json`), `min_font_size = 10`, `overflow_policy = "error"`.
+- **`configs/default.toml`:** `target_language = "VIN"`, `supported_source_languages = ["JPN", "CHS", "CHT", "ENG", "KOR"]`, `detector = "default"`, `text_threshold = 0.50`, `box_threshold = 0.70`, built-in fallback `default_font_id = "be_vietnam_pro"` (runtime `FontRegistry` resolves env override → active custom user font from `kannimy fonts` → `be_vietnam_pro`), `min_font_size = 10`, `overflow_policy = "error"`.
 
 ## Troubleshooting
 

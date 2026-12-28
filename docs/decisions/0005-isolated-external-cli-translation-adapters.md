@@ -1,6 +1,6 @@
 # ADR-0005: Cô lập AI CLI ngoài (`TR-06`: `generic_cmd` & preset `codex_cli`)
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0008](./0008-remove-generic-cmd-translate.md) *(trước đó gỡ `codex_cli` theo [ADR-0007](./0007-remove-codex-cli-preset.md); nay đã gỡ toàn bộ `TR-06`)*
 - **Date:** 2026-12-28
 
 ## Context

@@ -20,8 +20,6 @@ from . import UPSTREAM_COMMIT
 from .config import load_default_render_min_font_size
 from .contracts import RegionsArtifact, TestReport, TranslationRequest, TranslationResponse
 from .local_agent.adapters.antigravity_handoff import AntigravityHandoffAdapter
-from .local_agent.adapters.codex_cli import CodexCliAdapter
-from .local_agent.adapters.generic_cmd import GenericCmdAdapter, acquire_translate_lock
 from .local_agent.characters import PronounRelationshipRegistry
 from .local_agent.continuity import (
     ContinuityError,
@@ -538,23 +536,11 @@ def run_prepare_stage(
 
     if adapter_instance is not None:
         adapter = adapter_instance
-    elif agent_name.lower().strip() in ("antigravity_handoff", "generic_cmd", "codex_cli") and (seeded_pronouns is not None or merged_glossary):
-        norm_agent = agent_name.lower().strip()
-        if norm_agent == "antigravity_handoff":
-            adapter = AntigravityHandoffAdapter(
-                pronoun_registry=seeded_pronouns,
-                glossary_manager=GlossaryManager(merged_glossary),
-            )
-        elif norm_agent == "codex_cli":
-            adapter = CodexCliAdapter(
-                pronoun_registry=seeded_pronouns,
-                glossary_manager=GlossaryManager(merged_glossary),
-            )
-        else:
-            adapter = GenericCmdAdapter(
-                pronoun_registry=seeded_pronouns,
-                glossary_manager=GlossaryManager(merged_glossary),
-            )
+    elif agent_name.lower().strip() == "antigravity_handoff" and (seeded_pronouns is not None or merged_glossary):
+        adapter = AntigravityHandoffAdapter(
+            pronoun_registry=seeded_pronouns,
+            glossary_manager=GlossaryManager(merged_glossary),
+        )
     else:
         adapter = build_default_agent_registry().get(agent_name)
 
@@ -1161,166 +1147,6 @@ def run_resume_stage(
     report_path = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns, "test_report.json"))
     atomic_write_json(loaded.series_dir, report_path, report.model_dump())
     return report
-
-
-def run_translate_stage(
-    series_dir: str | Path,
-    chapter_id: str,
-    *,
-    agent_name: str = "codex_cli",
-    output_ns: str | None = None,
-    cmd_file: str | Path | None = None,
-    input_mode: str | None = None,
-    output_mode: str | None = None,
-    timeout_s: float = 300.0,
-    max_retries: int = 1,
-    max_output_bytes: int = 4194304,
-    model: str | None = None,
-    codex_exe: str | Path | None = None,
-    pass_env: list[str] | tuple[str, ...] = (),
-    continuity_path: str | Path | None = None,
-    glossary_path: str | Path | None = None,
-    glossary: dict[str, str] | None = None,
-    dry_run: bool = False,
-    allow_mock_continuity_for_test: bool = False,
-    adapter_instance: GenericCmdAdapter | None = None,
-) -> dict[str, Any]:
-    """
-    Execute a local non-interactive AI CLI sequentially over handoff chunks (TR-06).
-
-    - Verifies input_snapshot.json and regions.json before running (and before/after each attempt).
-    - Does NOT auto-run vision, resume, or continuity-export.
-    - When --dry-run is True, performs read-only planning only (no handoff dir, lock, or subprocess).
-    """
-    norm_agent = agent_name.lower().strip()
-    if norm_agent not in ("generic_cmd", "codex_cli"):
-        raise ValueError(
-            f"Unsupported agent for `kannimy translate`: {agent_name!r}. Expected 'generic_cmd' or 'codex_cli'."
-        )
-
-    loaded = load_and_validate_chapter(series_dir, chapter_id, verify_hashes=False)
-    regions_path = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns, "regions.json"))
-    if not regions_path.is_file():
-        raise FileNotFoundError(f"regions.json missing: {regions_path}. Run vision stage first.")
-    artifact = RegionsArtifact.model_validate_json(regions_path.read_text(encoding="utf-8"))
-    verify_artifact_integrity(artifact, verify_clean_files=False)
-    verify_input_snapshot_against_disk(loaded, output_ns=output_ns, artifact=artifact)
-
-    extra_glossary = merge_glossaries(
-        glossary or {},
-        load_glossary_file(glossary_path) if glossary_path is not None else {},
-    )
-    continuity_summary = ""
-    continuity_provenance: dict[str, Any] | None = None
-    seeded_pronouns: PronounRelationshipRegistry | None = None
-    merged_glossary = extra_glossary
-
-    if continuity_path is not None:
-        snap = load_continuity_snapshot(continuity_path)
-        _, continuity_provenance = validate_continuity_for_target(
-            snap,
-            target_series_slug=loaded.series.slug,
-            target_provider=loaded.series.provider,
-            target_provider_series_id=loaded.series.provider_series_id,
-            target_source_language=artifact.source_language,
-            target_chapter_number=loaded.chapter.chapter_number,
-            series_dir=loaded.series_dir,
-            allow_mock_for_test=allow_mock_continuity_for_test,
-        )
-        merged_glossary = merge_glossaries(snap.glossary, extra_glossary)
-        continuity_summary = sanitize_story_summary(snap.story_summary)
-        seeded_pronouns = PronounRelationshipRegistry()
-        seeded_pronouns.load_state(snap.pronoun_state)
-
-    if adapter_instance is not None:
-        adapter = adapter_instance
-    elif norm_agent == "codex_cli":
-        if cmd_file is not None:
-            raise ValueError("--cmd-file is only valid with --agent generic_cmd.")
-        if input_mode not in (None, "stdin"):
-            raise ValueError("codex_cli preset requires --input-mode stdin (uses `codex exec ... -`).")
-        if output_mode not in (None, "file"):
-            raise ValueError("codex_cli preset requires --output-mode file (uses --output-last-message).")
-        adapter = CodexCliAdapter(
-            model=model,
-            codex_exe=codex_exe,
-            timeout_s=timeout_s,
-            max_retries=max_retries,
-            max_output_bytes=max_output_bytes,
-            pass_env=pass_env,
-            pronoun_registry=seeded_pronouns,
-            glossary_manager=GlossaryManager(merged_glossary) if merged_glossary else None,
-        )
-    else:
-        if cmd_file is None:
-            raise ValueError("--cmd-file is required when --agent generic_cmd is selected.")
-        if model is not None or codex_exe is not None:
-            raise ValueError("--model and --codex-exe apply only to --agent codex_cli.")
-        adapter = GenericCmdAdapter(
-            cmd_file=cmd_file,
-            input_mode=input_mode or "stdin",
-            output_mode=output_mode or "stdout",
-            timeout_s=timeout_s,
-            max_retries=max_retries,
-            max_output_bytes=max_output_bytes,
-            pass_env=pass_env,
-            pronoun_registry=seeded_pronouns,
-            glossary_manager=GlossaryManager(merged_glossary) if merged_glossary else None,
-        )
-
-    if dry_run:
-        return adapter.build_plan(
-            artifact,
-            series_dir=loaded.series_dir,
-            chapter_id=loaded.chapter_id,
-            output_ns=output_ns,
-        )
-
-    handoff_dir = resolve_output_path(loaded.series_dir, *_ns_parts(loaded.chapter_id, output_ns, "handoff"))
-    state_path = handoff_dir / "state.json"
-
-    def _verify_source() -> None:
-        fresh = load_and_validate_chapter(loaded.series_dir, loaded.chapter_id, verify_hashes=False)
-        verify_input_snapshot_against_disk(fresh, output_ns=output_ns, artifact=artifact)
-
-    with acquire_translate_lock(handoff_dir, timeout_s=0.0):
-        _verify_source()
-        handoff_created = False
-        ignored_seed_flags = False
-        if not state_path.is_file():
-            extra_kwargs: dict[str, Any] = {}
-            if continuity_provenance is not None or continuity_summary:
-                extra_kwargs["continuity_summary"] = continuity_summary
-                extra_kwargs["continuity_provenance"] = continuity_provenance
-            adapter.prepare_handoff(
-                artifact,
-                series_dir=loaded.series_dir,
-                chapter_id=loaded.chapter_id,
-                series_reference=loaded.series.model_dump(),
-                lore_text=loaded.lore_text,
-                glossary=merged_glossary or None,
-                output_ns=output_ns,
-                **extra_kwargs,
-            )
-            handoff_created = True
-        else:
-            if continuity_path is not None or glossary_path is not None or glossary:
-                ignored_seed_flags = True
-
-        summary = adapter.run_pending_chunks(
-            loaded.series_dir,
-            loaded.chapter_id,
-            artifact,
-            output_ns=output_ns,
-            verify_source_fn=_verify_source,
-        )
-        summary["handoff_dir"] = str(handoff_dir)
-        summary["handoff_created"] = handoff_created
-        if ignored_seed_flags:
-            summary["note"] = "Existing handoff/state.json reused; --continuity/--glossary apply only when creating a new handoff."
-        if continuity_provenance is not None and handoff_created:
-            summary["continuity_provenance"] = continuity_provenance
-        return summary
 
 
 def get_chapter_status(series_dir: str | Path, chapter_id: str, *, output_ns: str | None = None) -> dict[str, Any]:

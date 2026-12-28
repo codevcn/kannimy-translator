@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import secrets
@@ -26,10 +25,6 @@ from ..contract import REF_DATA_WARNING, wrap_reference_data
 from ..glossary import GlossaryManager
 from ..strict_validator import StrictTranslationValidator
 from ..vi_pack import ViPackBundle, load_vi_pack
-
-
-class ConcurrentHandoffError(RuntimeError):
-    """Raised when handoff state changed concurrently before a CLI runner commit."""
 
 
 def _handoff_parts(chapter_id: str, output_ns: str | None, *tail: str) -> tuple[str, ...]:
@@ -357,7 +352,6 @@ class AntigravityHandoffAdapter(LocalAgentAdapter):
         request_id: str | None = None,
         output_ns: str | None = None,
         replace: bool = False,
-        expected_handoff_guard: dict[str, Any] | None = None,
     ) -> TranslationResponse:
         state_path = resolve_output_path(series_dir, *_handoff_parts(chapter_id, output_ns, "state.json"))
         with _locked_handoff(state_path):
@@ -367,34 +361,6 @@ class AntigravityHandoffAdapter(LocalAgentAdapter):
             persisted_pronouns = state.get("pronoun_state") or {}
             if isinstance(persisted_pronouns, dict):
                 self._pronouns.load_state(persisted_pronouns)
-
-            if expected_handoff_guard is not None:
-                if state.get("artifact_sha256") != expected_handoff_guard.get("artifact_sha256"):
-                    raise ConcurrentHandoffError("Handoff artifact_sha256 changed concurrently; refusing commit.")
-                cur_pending = next((c for c in state["chunks"] if c["status"] == "PENDING"), None)
-                if cur_pending is None:
-                    raise ConcurrentHandoffError("No PENDING chunk remains; handoff state changed concurrently.")
-                if (
-                    cur_pending.get("request_id") != expected_handoff_guard.get("request_id")
-                    or cur_pending.get("request_file") != expected_handoff_guard.get("request_file")
-                    or cur_pending.get("prompt_file") != expected_handoff_guard.get("prompt_file")
-                    or int(cur_pending.get("revision_count", 0)) != int(expected_handoff_guard.get("revision_count", 0))
-                ):
-                    raise ConcurrentHandoffError(
-                        f"Active pending chunk changed concurrently (expected={expected_handoff_guard.get('request_id')!r}, "
-                        f"actual={cur_pending.get('request_id')!r}); refusing stale commit."
-                    )
-                cur_req_path = resolve_output_path(series_dir, *_handoff_parts(chapter_id, output_ns, cur_pending["request_file"]))
-                cur_prompt_path = resolve_output_path(series_dir, *_handoff_parts(chapter_id, output_ns, cur_pending["prompt_file"]))
-                if hashlib.sha256(cur_req_path.read_bytes()).hexdigest() != expected_handoff_guard.get("request_sha256"):
-                    raise ConcurrentHandoffError("Active chunk request file changed concurrently; refusing stale commit.")
-                if hashlib.sha256(cur_prompt_path.read_bytes()).hexdigest() != expected_handoff_guard.get("prompt_sha256"):
-                    raise ConcurrentHandoffError("Active chunk prompt file changed concurrently; refusing stale commit.")
-                pron_digest = hashlib.sha256(
-                    json.dumps(persisted_pronouns, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-                ).hexdigest()
-                if pron_digest != expected_handoff_guard.get("pronoun_state_sha256"):
-                    raise ConcurrentHandoffError("Persisted pronoun_state changed concurrently; refusing stale commit.")
 
             if replace:
                 if not request_id:

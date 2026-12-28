@@ -33,55 +33,7 @@ from kannimy.pipeline import (
 from kannimy.workspace import compute_sha256
 
 
-def _make_multi_chapter_series(
-    tmp_path: Path,
-    chapters: list[tuple[str, str]],
-    *,
-    slug: str = "mc-series",
-    provider: str = "mangadex",
-    provider_series_id: str | None = "series-uuid-1",
-    language: str = "en",
-) -> Path:
-    sdir = tmp_path / slug
-    sdir.mkdir(parents=True)
-    series_meta: dict = {
-        "schema_version": "kannimy-series/1.0",
-        "title": "Multi-Chapter Test",
-        "slug": slug,
-        "reading_direction": "rtl",
-        "target_language": "vi",
-        "tags": ["Action", "Girls' Love"],
-        "provider": provider,
-    }
-    if provider_series_id is not None:
-        series_meta["provider_series_id"] = provider_series_id
-    (sdir / "series.json").write_text(json.dumps(series_meta), encoding="utf-8")
-    (sdir / "lore.txt").write_text("Original user lore line.", encoding="utf-8")
-
-    for ch_id, ch_num in chapters:
-        cdir = sdir / "chapters" / ch_id
-        cdir.mkdir(parents=True)
-        img = cdir / "001.png"
-        Image.new("RGB", (240, 320), (255, 255, 255)).save(img, format="PNG")
-        sha = compute_sha256(img)
-        (cdir / "chapter.json").write_text(
-            json.dumps({
-                "schema_version": "kannimy-chapter/1.0",
-                "chapter_number": ch_num,
-                "language": language,
-                "page_count": 1,
-                "assets": [{
-                    "index": 0,
-                    "filename": "001.png",
-                    "width": 240,
-                    "height": 320,
-                    "size_bytes": img.stat().st_size,
-                    "sha256": sha,
-                }],
-            }),
-            encoding="utf-8",
-        )
-    return sdir
+from factories import make_multi_chapter_series as _make_multi_chapter_series
 
 
 def _build_response(req, *, text_prefix: str = "Xin chào", pronoun_updates: list | None = None) -> str:

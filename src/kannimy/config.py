@@ -29,6 +29,10 @@ KNOWN_ENV_KEYS = (
     "KANNIMY_TARGET_LANG",
 )
 
+# Keys intentionally NOT loaded from .env into os.environ (managed by `kannimy fonts`;
+# explicit shell env vars or CLI flags still override).
+_NON_LOADED_DOTENV_KEYS = frozenset({"KANNIMY_DEFAULT_FONT"})
+
 SECRET_ENV_KEYS = frozenset({
     "MODAL_TOKEN_ID",
     "MODAL_TOKEN_SECRET",
@@ -186,6 +190,8 @@ def load_kannimy_env(
     hf_token = resolve_hf_token(merged)
 
     for key, val in values.items():
+        if key in _NON_LOADED_DOTENV_KEYS:
+            continue
         if override or key not in host_norm:
             os.environ[key] = val
 

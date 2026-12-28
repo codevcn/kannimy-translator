@@ -28,6 +28,7 @@ cloud = [
 ]
 dev = [
     "pytest>=8.0",
+    "pytest-cov>=5.0",
 ]
 
 [project.scripts]
@@ -42,4 +43,10 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra -v"
-pythonpath = ["src"]
+pythonpath = ["src", "tests"]
+markers = [
+    "slow: heavy offline tests (wheel build/install, large renders)",
+    "live_local_data: tests reading external local comic datasets via KANNIMY_REAL_TEST_SERIES_ROOT",
+    "live_cloud_readonly: $0 read-only live cloud CLI contract checks (manual opt-in)",
+    "gpu: live cloud GPU tests (manual opt-in only, never run by default)",
+]

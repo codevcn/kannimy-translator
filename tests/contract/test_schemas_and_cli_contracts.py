@@ -20,7 +20,8 @@ from kannimy.contracts import (
     TranslationResponse,
 )
 
-TEST_SERIES_DIR = Path(r"D:\D-Personal\projects-ver-later\comic-translator\for-testing\yume-de-furarete-hajimaru-yuri")
+_REAL_ROOT = os.environ.get("KANNIMY_REAL_TEST_SERIES_ROOT")
+TEST_SERIES_DIR = Path(_REAL_ROOT) / "yume-de-furarete-hajimaru-yuri" if _REAL_ROOT else None
 VALID_SHA = "a" * 64
 
 
@@ -103,9 +104,10 @@ def test_schema_versions_and_region_id_pattern():
     assert art.region_ids == ["p001-r001"]
 
 
+@pytest.mark.live_local_data
 def test_cli_validate_and_status_on_chapter_56():
-    if not TEST_SERIES_DIR.is_dir():
-        pytest.skip("Real test series folder not present")
+    if TEST_SERIES_DIR is None or not TEST_SERIES_DIR.is_dir():
+        pytest.skip("Set KANNIMY_REAL_TEST_SERIES_ROOT to run real local series check.")
     root = find_project_root()
     full_env = {**os.environ, "PYTHONPATH": str(root / "src"), "PYTHONUTF8": "1"}
     proc = subprocess.run(

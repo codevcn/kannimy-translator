@@ -25,3 +25,8 @@ fallback = "fp32"
 [modal]
 max_batch_pages = 24
 max_batch_bytes = 41943040 # 40 MiB input payload cap per RPC batch (C7)
+
+[billing]
+# GPU-only estimate; Modal bills CPU and memory separately.
+gpu_rate_usd_per_s = 0.000206
+rate_provenance = "https://modal.com/pricing (NVIDIA L4 GPU-only, verified 2026-12-28)"

@@ -28,11 +28,7 @@ class AgentRegistry:
 
 def build_default_agent_registry() -> AgentRegistry:
     from .adapters.antigravity_handoff import AntigravityHandoffAdapter
-    from .adapters.codex_cli import CodexCliAdapter
-    from .adapters.generic_cmd import GenericCmdAdapter
 
     reg = AgentRegistry()
     reg.register("antigravity_handoff", AntigravityHandoffAdapter)
-    reg.register("codex_cli", CodexCliAdapter)
-    reg.register("generic_cmd", GenericCmdAdapter)
     return reg

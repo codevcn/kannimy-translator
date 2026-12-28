@@ -15,11 +15,11 @@ Tài liệu ngắn gọn nêu các ranh giới bắt buộc, lệnh chuẩn và 
 - **Cô lập crawler:** `tools/kannimy-crawler/` tuyệt đối không import `kannimy.*`; không bundle binary `AGPL-3.0` (`manga-downloader`) vào repo.
 - **Bảo mật & chống bot:** không đọc/in/upload `.env` hoặc secrets; không bao giờ vượt CAPTCHA/Cloudflare/challenge gate.
 - **GPU cloud:** phải xin xác nhận trước khi chạy `vision --provider modal` (trả phí) hoặc `--provider kaggle` (quota GPU). `resume` chỉ chạy CPU.
-- **File gốc bắt buộc giữ ở root:** `LICENSE`, `THIRD_PARTY_NOTICES.md` (được tham chiếu trực tiếp bởi `kaggle_provider.py`, `modal_worker.py` và `test_m1_foundation.py`).
+- **File gốc bắt buộc giữ ở root:** `LICENSE`, `THIRD_PARTY_NOTICES.md` (được tham chiếu trực tiếp bởi `kaggle_provider.py`, `modal_worker.py` và `test_workspace_and_credentials.py`).
 
 ## 2. Lệnh chuẩn (Windows PowerShell 5.1)
 
-Không dùng `&&` / `||` (dùng `;` và kiểm tra `$LASTEXITCODE`). Luôn lưu/khôi phục `$env:PYTHONPATH` khi chuyển giữa crawler và engine dịch.
+Không dùng `&&` / `||` (dùng `;` và kiểm tra `$LASTEXITCODE`). Luôn lưu/khôi phục `$env:PYTHONPATH` khi chuyển giữa crawler và engine dịch. Chi tiết marker, biến opt-in và quy ước viết test mới xem tại [docs/testing.md](./docs/testing.md).
 
 ```powershell
 # Kiểm thử engine dịch
@@ -53,4 +53,4 @@ python -m pytest tools/kannimy-crawler/tests -v
 
 - Ngôn ngữ nguồn v1: `JPN`, `CHS`, `CHT`, `ENG`, `KOR` → `VIN`; hiện mới live-test GPU trên `ENG` và `KOR` (`JPN`/`CHS`/`CHT` mới có unit test).
 - `manga-downloader` không trả `cover_url`/`authors` trong `list --json` (hoàn tất với `warnings`); `comix.li` có thể mở cửa sổ Chrome để vượt bước kiểm tra của site.
-- `codex_cli` (`kannimy translate`) đã kiểm chứng bằng fixture subprocess và lệnh không suy luận (`--version`/`exec --help`); live model inference chưa chạy. Nhánh cleanup POSIX mới kiểm tra qua mock trên Windows.
+- Toàn bộ luồng dịch `TR-06` (`kannimy translate`, `generic_cmd`, `codex_cli`) đã gỡ theo `ADR-0008`; dự án chỉ dùng `antigravity_handoff` cho bước dịch.

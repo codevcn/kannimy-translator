@@ -38,50 +38,19 @@ from kannimy.vision.regions import ArtifactIntegrityError, stamp_artifact_sha256
 from kannimy.workspace import compute_sha256
 
 
+from factories import make_series
+
+
 def _make_series(tmp_path: Path, *, pages: int = 2) -> tuple[Path, list[Path], dict[str, str]]:
-    sdir = tmp_path / "series_r3"
-    ch_dir = sdir / "chapters" / "chapter_1"
-    ch_dir.mkdir(parents=True)
-    paths: list[Path] = []
-    hashes: dict[str, str] = {}
-    assets = []
-    for i in range(pages):
-        fname = f"{i + 1:03d}.png"
-        p = ch_dir / fname
-        Image.new("RGB", (300, 400), (255, 255, 255)).save(p, format="PNG")
-        h = compute_sha256(p)
-        paths.append(p)
-        hashes[fname] = h
-        assets.append({
-            "index": i,
-            "filename": fname,
-            "width": 300,
-            "height": 400,
-            "size_bytes": p.stat().st_size,
-            "sha256": h,
-        })
-    (sdir / "series.json").write_text(
-        json.dumps({
-            "schema_version": "kannimy-series/1.0",
-            "title": "R3 Reg",
-            "slug": "r3-reg",
-            "reading_direction": "rtl",
-            "target_language": "vi",
-        }),
-        encoding="utf-8",
+    built = make_series(
+        tmp_path,
+        folder_name="series_r3",
+        slug="r3-reg",
+        title="R3 Reg",
+        pages=pages,
+        image_size=(300, 400),
     )
-    (sdir / "lore.txt").write_text("", encoding="utf-8")
-    (ch_dir / "chapter.json").write_text(
-        json.dumps({
-            "schema_version": "kannimy-chapter/1.0",
-            "chapter_number": "1",
-            "language": "en",
-            "page_count": pages,
-            "assets": assets,
-        }),
-        encoding="utf-8",
-    )
-    return sdir, paths, hashes
+    return built.series_dir, built.image_paths, built.source_hashes
 
 
 def test_r3_b01_logical_job_key_blocks_second_run_after_uncertain(tmp_path: Path):

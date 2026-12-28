@@ -23,50 +23,19 @@ from kannimy.vision.regions import stamp_artifact_sha256
 from kannimy.workspace import compute_sha256
 
 
+from factories import make_series
+
+
 def _make_series(tmp_path: Path, *, slug: str = "kg-series", pages: int = 1) -> tuple[Path, list[Path], dict[str, str], dict[str, str]]:
-    sdir = tmp_path / slug
-    cdir = sdir / "chapters" / "chapter_1"
-    cdir.mkdir(parents=True)
-    paths: list[Path] = []
-    hashes: dict[str, str] = {}
-    assets = []
-    for i in range(pages):
-        fname = f"{i + 1:03d}.png"
-        p = cdir / fname
-        Image.new("RGB", (200, 300), (255, 255, 255)).save(p, format="PNG")
-        h = compute_sha256(p)
-        paths.append(p)
-        hashes[fname] = h
-        assets.append({
-            "index": i,
-            "filename": fname,
-            "width": 200,
-            "height": 300,
-            "size_bytes": p.stat().st_size,
-            "sha256": h,
-        })
-    (sdir / "series.json").write_text(
-        json.dumps({
-            "schema_version": "kannimy-series/1.0",
-            "title": "Kaggle Test",
-            "slug": slug,
-            "reading_direction": "ltr",
-            "target_language": "vi",
-        }),
-        encoding="utf-8",
+    built = make_series(
+        tmp_path,
+        slug=slug,
+        title="Kaggle Test",
+        reading_direction="ltr",
+        pages=pages,
+        image_size=(200, 300),
     )
-    (sdir / "lore.txt").write_text("", encoding="utf-8")
-    ch_json = {
-        "schema_version": "kannimy-chapter/1.0",
-        "chapter_number": "1",
-        "language": "en",
-        "page_count": pages,
-        "assets": assets,
-    }
-    ch_path = cdir / "chapter.json"
-    ch_path.write_text(json.dumps(ch_json, ensure_ascii=False, indent=2), encoding="utf-8")
-    chapter_snapshot = {**hashes, "chapter.json": compute_sha256(ch_path)}
-    return sdir, paths, hashes, chapter_snapshot
+    return built.series_dir, built.image_paths, built.source_hashes, built.chapter_snapshot
 
 
 def _make_req(sdir: Path, paths: list[Path], hashes: dict[str, str], *, job_id: str, output_ns: str = "kaggle") -> VisionJobRequest:

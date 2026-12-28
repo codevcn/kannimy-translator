@@ -63,46 +63,20 @@ def _make_region(
     )
 
 
+from factories import make_series
+
+
 def _make_series_chapter(tmp_path: Path, *, slug: str = "tr07-s", ch_id: str = "chapter_01") -> Path:
-    sdir = tmp_path / slug
-    cdir = sdir / "chapters" / ch_id
-    cdir.mkdir(parents=True)
-    (sdir / "series.json").write_text(
-        json.dumps({
-            "schema_version": "kannimy-series/1.0",
-            "title": "TR07 Test",
-            "slug": slug,
-            "reading_direction": "rtl",
-            "target_language": "vi",
-            "provider": "mangadex",
-            "provider_series_id": "tr07-uuid",
-        }),
-        encoding="utf-8",
-    )
-    (sdir / "lore.txt").write_text("Lore stays immutable.", encoding="utf-8")
-    img = cdir / "001.png"
-    im = Image.new("RGB", (240, 320), (255, 255, 255))
-    draw = ImageDraw.Draw(im)
-    draw.rectangle([20, 20, 80, 60], fill=(20, 20, 20))
-    im.save(img, format="PNG")
-    (cdir / "chapter.json").write_text(
-        json.dumps({
-            "schema_version": "kannimy-chapter/1.0",
-            "chapter_number": "1",
-            "language": "en",
-            "page_count": 1,
-            "assets": [{
-                "index": 0,
-                "filename": "001.png",
-                "width": 240,
-                "height": 320,
-                "size_bytes": img.stat().st_size,
-                "sha256": compute_sha256(img),
-            }],
-        }),
-        encoding="utf-8",
-    )
-    return sdir
+    return make_series(
+        tmp_path,
+        slug=slug,
+        title="TR07 Test",
+        chapter_id=ch_id,
+        provider="mangadex",
+        provider_series_id="tr07-uuid",
+        lore_text="Lore stays immutable.",
+        draw_fn=lambda im: ImageDraw.Draw(im).rectangle([20, 20, 80, 60], fill=(20, 20, 20)),
+    ).series_dir
 
 
 def test_c1_compact_ink_aware_fits_tight_vietnamese_and_still_rejects_impossible():

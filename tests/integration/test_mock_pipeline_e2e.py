@@ -22,49 +22,25 @@ from kannimy.pipeline import (
 from kannimy.workspace import compute_sha256, load_and_validate_chapter, verify_source_immutability
 
 
+from factories import make_series
+
+
 def _build_series(root: Path, *, lang: str = "en", pages: int = 20, reading_dir: str = "rtl") -> tuple[Path, str]:
-    series_dir = root / f"series_{lang}_{pages}"
-    ch_id = "chapter_1"
-    ch_dir = series_dir / "chapters" / ch_id
-    ch_dir.mkdir(parents=True)
-
-    assets = []
-    for i in range(pages):
-        fname = f"{i + 1:03d}.png"
-        p = ch_dir / fname
-        Image.new("RGB", (480, 680), color=(248, 248, 250)).save(p, format="PNG")
-        assets.append({
-            "index": i,
-            "filename": fname,
-            "width": 480,
-            "height": 680,
-            "size_bytes": p.stat().st_size,
-            "sha256": compute_sha256(p),
-        })
-
-    (series_dir / "series.json").write_text(
-        json.dumps({
-            "schema_version": "kannimy-series/1.0",
-            "title": f"Mock {lang.upper()}",
-            "slug": f"mock-{lang}",
-            "reading_direction": reading_dir,
-            "target_language": "vi",
-            "tags": ["Romance", "Comedy", "School Life"],
-        }, ensure_ascii=False, indent=2),
-        encoding="utf-8",
+    built = make_series(
+        root,
+        folder_name=f"series_{lang}_{pages}",
+        slug=f"mock-{lang}",
+        title=f"Mock {lang.upper()}",
+        chapter_id="chapter_1",
+        language=lang,
+        reading_direction=reading_dir,
+        tags=("Romance", "Comedy", "School Life"),
+        lore_text="Tsukushi -> tớ/cậu với Hinoka",
+        pages=pages,
+        image_size=(480, 680),
+        image_color=(248, 248, 250),
     )
-    (series_dir / "lore.txt").write_text("Tsukushi -> tớ/cậu với Hinoka", encoding="utf-8")
-    (ch_dir / "chapter.json").write_text(
-        json.dumps({
-            "schema_version": "kannimy-chapter/1.0",
-            "chapter_number": "1",
-            "language": lang,
-            "page_count": pages,
-            "assets": assets,
-        }, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    return series_dir, ch_id
+    return built.series_dir, built.chapter_id
 
 
 def test_c16_mock_e2e_20_slices_with_compare_and_immutability(tmp_path: Path):

@@ -17,7 +17,7 @@ Hệ thống cào và dịch truyện tranh sang **tiếng Việt (`VIN`)** ch�
    - Gộp Detection + OCR + xử lý nền phẳng bằng OpenCV / `lama_large_512px` trong 1 lượt GPU (`--provider modal` với L4 `bf16` hoặc `--provider kaggle` với T4 `fp32`; `--provider mock` cho kiểm thử offline).
 3. **Dịch tiếng Việt qua Local AI Agent & render CPU** (`src/kannimy/local_agent/`, `src/kannimy/rendering/`, `assets/vi_pack/`):
    - Quy tắc dịch tiếng Việt (`master_vi_rules.md`) và tri thức `VI-*` (`native_vi_phrasing.md`).
-   - Chia chunk tuần tự với `antigravity_handoff` hoặc dịch tự động qua AI CLI ngoài (`kannimy translate` với `generic_cmd` / preset `codex_cli`, không nạp `.env`), kiểm tra ánh xạ 1-to-1 nghiêm ngặt theo `region_id` (`kannimy-translation-response/1.0`).
+   - Chia chunk tuần tự với `antigravity_handoff`, kiểm tra ánh xạ 1-to-1 nghiêm ngặt theo `region_id` (`kannimy-translation-response/1.0`).
    - Render bằng `Be Vietnam Pro` (`SIL OFL 1.1`, luôn giữ làm font dự phòng an toàn không thể xóa/ghi đè qua CLI; có thể thay qua [assets/fonts/registry.json](./assets/fonts/registry.json) hoặc thêm font `.ttf`/`.otf` tĩnh cá nhân bằng `kannimy fonts`, tự mượn tối đa nhóm 7 dấu câu hiếm `… — – “ ” ‘ ’` từ `Be Vietnam Pro` nếu thiếu), hỗ trợ chữ dọc 90° và xuất ảnh đối chiếu 3 cột (`--compare`).
 
 ## Yêu cầu môi trường
@@ -36,8 +36,15 @@ Từ thư mục gốc repo (Windows PowerShell 5.1):
 python -m pip install -r requirements\local.lock.txt
 
 # Tùy chọn: cài cô lập 2 lệnh CLI (kannimy v0.3.0 & kannimy-crawler v0.1.0) bằng uv
-uv tool install --editable .
-uv tool install --editable .\tools\kannimy-crawler
+# Bản CPU-only (chỉ dùng local/mock/submit/resume/fonts)
+uv tool install --editable . --python 3.12 -c requirements\local.lock.txt
+# Bản đầy đủ kèm cloud GPU (modal/kaggle/huggingface-hub)
+uv tool install --editable ".[cloud]" --python 3.12 -c requirements\local.lock.txt
+# Crawler độc lập
+uv tool install --editable .\tools\kannimy-crawler --python 3.12
+
+# Lưu ý khi --reinstall: nếu đã cài kèm .[cloud], luôn truyền lại ".[cloud]" và -c requirements\local.lock.txt
+# để tránh bị gỡ nhóm gói cloud hoặc tự nâng version vượt bản lock.
 ```
 
 Nếu dùng cloud GPU cho bước `vision`:
@@ -47,7 +54,7 @@ Nếu dùng cloud GPU cho bước `vision`:
   - **Modal (mặc định L4):** `MODAL_PROFILE`, `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, `MODAL_APP_NAME`, `MODAL_VOLUME_NAME`.
   - **Kaggle (dự phòng T4):** `KAGGLE_USERNAME`, `KAGGLE_KEY`, `KAGGLE_CACHE_DATASET`, `KAGGLE_WORKER_KERNEL`.
   - **Hugging Face (tùy chọn, quyền read):** `HF_TOKEN` / `HUGGING_FACE_ACCESS_TOKEN`.
-  - **Mặc định local:** `KANNIMY_DEFAULT_AGENT`, `KANNIMY_DEFAULT_FONT`, `KANNIMY_TARGET_LANG`.
+  - **Mặc định local:** `KANNIMY_DEFAULT_AGENT`, `KANNIMY_TARGET_LANG` *(font mặc định quản lý qua `kannimy fonts`; `KANNIMY_DEFAULT_FONT` không nạp từ `.env` — chỉ export trực tiếp trên shell hoặc truyền `--font` để ghi đè)*.
 - Các cấu hình chi tiết nằm trong [configs/default.toml](./configs/default.toml), [configs/modal.toml](./configs/modal.toml), [configs/kaggle.toml](./configs/kaggle.toml) và [configs/models.lock.json](./configs/models.lock.json).
 
 Nếu cào `webtoons.com` hoặc `comix.li`, đặt biến môi trường `KANNIMY_MANGA_DOWNLOADER_BIN` trỏ tới file thực thi `manga-downloader` đã cài ngoài (hoặc thêm thư mục chứa binary vào `PATH`). Nếu biến này được đặt sai đường dẫn, crawler sẽ báo lỗi rõ và không tự fallback sang `PATH`.
@@ -95,8 +102,8 @@ try {
 ```
 
 - **`chapters/` là bất biến:** mọi artifact tạm, `input_snapshot.json`, `regions.json`, `clean/`, `handoff/`, `translated/`, `compare/` và `test_report.json` đều ghi trong `output/`.
-- **`resume` chỉ chạy CPU:** đọc artifact đã lưu và render lại, không bao giờ kích hoạt lại GPU. Hỗ trợ nối tiếp nhiều chapter (`continuity-export` / `--continuity`), tái sử dụng artifact vision không tốn GPU (`reuse-vision`), dịch tự động qua AI CLI ngoài (`translate`, thêm `--dry-run` để xem trước) và quản lý font cá nhân `.ttf`/`.otf` (`fonts list|verify|add|use|reset|remove`, lưu ngoài repo) — xem [docs/features/translation-pipeline.md](./docs/features/translation-pipeline.md).
-- Dùng **AI Agent** trực tiếp qua 6 project skills trong `.agents/skills/`:
+- **`resume` chỉ chạy CPU:** đọc artifact đã lưu và render lại, không bao giờ kích hoạt lại GPU. Hỗ trợ nối tiếp nhiều chapter (`continuity-export` / `--continuity`), tái sử dụng artifact vision không tốn GPU (`reuse-vision`) và quản lý font cá nhân `.ttf`/`.otf` (`fonts list|verify|add|use|reset|remove`, lưu ngoài repo) — xem [docs/features/translation-pipeline.md](./docs/features/translation-pipeline.md).
+- Dùng **AI Agent** trực tiếp qua 6 project skills trong `.agents/skills/` — bản thân Kannimy và toàn bộ CLI/output/skill **không phụ thuộc hay khóa vào một IDE/agent riêng nào**; **Antigravity, Codex, Claude Code, Cursor** (và bất kỳ coding agent nào có quyền đọc/ghi file + chạy lệnh shell) đều dùng được:
   - [kannimy-crawl-flow](./.agents/skills/kannimy-crawl-flow/SKILL.md) — chỉ cào / liệt kê / kiểm tra URL truyện.
   - [kannimy-series-check](./.agents/skills/kannimy-series-check/SKILL.md) — kiểm tra độ đầy đủ kỹ thuật, ảnh bìa, metadata & ghi chú bối cảnh trước khi dịch.
   - [kannimy-translate-flow](./.agents/skills/kannimy-translate-flow/SKILL.md) — chỉ dịch & render trên folder truyện đã có.
@@ -142,7 +149,7 @@ try { python -m pytest tools/kannimy-crawler/tests -v } finally { $env:PYTHONPAT
 
 - **Ngôn ngữ nguồn v1:** hỗ trợ `JPN`, `CHS`, `CHT`, `ENG`, `KOR` → `VIN`; hiện mới live-test GPU trên `ENG` và `KOR` (`JPN`/`CHS`/`CHT` mới có unit test).
 - **`manga-downloader`:** chưa trả `cover_url`/`authors` trong `list --json` (hoàn tất với `warnings`); `comix.li` có thể mở cửa sổ Chrome để vượt bước kiểm tra của site.
-- **Chi phí Modal:** `estimated_cost_usd` trong báo cáo trả `null` khi `[billing].gpu_rate_usd_per_s` chưa được đặt trong [configs/modal.toml](./configs/modal.toml).
+- **Chi phí Modal:** `estimated_cost_usd` trong báo cáo ước tính **riêng phần GPU** theo `[billing].gpu_rate_usd_per_s` trong [configs/modal.toml](./configs/modal.toml) (Modal tính riêng CPU và Memory).
 - **Backlog & cải tiến tiếp theo:** xem chi tiết tại [docs/roadmap.md](./docs/roadmap.md).
 
 ## Tài liệu & Giấy phép
