@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kannimy"
-version = "0.3.0"
+version = "0.4.0"
 description = "Vietnamese comic localization pipeline built on manga-image-translator, Vietnamese localization pack, and local AI agent handoff."
 readme = "README.md"
 requires-python = ">=3.12"

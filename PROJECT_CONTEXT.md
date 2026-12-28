@@ -2,7 +2,7 @@
 
 > **Dành cho AI Agent:** Đọc file này + [AGENTS.md](./AGENTS.md) để nắm bối cảnh cốt lõi của **`kannimy-translator`** (kiến trúc, module, hợp đồng dữ liệu, runtime, quy ước, ADR và ranh giới bảo mật) **mà không cần scan toàn bộ codebase**. Chỉ mở file nguồn/tài liệu SSOT được dẫn link khi tác vụ hiện tại thực sự chạm tới vùng đó.
 >
-> **Phiên bản tham chiếu:** `kannimy v0.3.0` (`pyproject.toml`) · `kannimy-crawler v0.1.0` (`tools/kannimy-crawler/pyproject.toml`) · Upstream pin `35bb0de1effe55e795188c072655808dad1b14c7` (`zyddnys/manga-image-translator`) · Giấy phép `GPL-3.0-only` ([LICENSE](./LICENSE)).
+> **Phiên bản tham chiếu:** `kannimy v0.4.0` (`pyproject.toml`) · `kannimy-crawler v0.1.0` (`tools/kannimy-crawler/pyproject.toml`) · Upstream pin `35bb0de1effe55e795188c072655808dad1b14c7` (`zyddnys/manga-image-translator`) · Giấy phép `GPL-3.0-only` ([LICENSE](./LICENSE)).
 
 ---
 
