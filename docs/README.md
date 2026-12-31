@@ -14,8 +14,9 @@ Cấu trúc tài liệu 2 lớp theo chuẩn `project-docs-organization`, tách 
 
 | Tài liệu | Phạm vi |
 | :--- | :--- |
-| [translation-pipeline.md](./features/translation-pipeline.md) | Pipeline dịch & render tiếng Việt (`validate`, `status`, `vision`, `reuse-vision`, `prepare`, `submit`, `translate`, `resume`, `kaggle-collect`, `continuity-export`, `fonts`), cấu hình GPU, font tùy chỉnh, handoff, continuity nhiều chapter và OCR/detection |
+| [translation-pipeline.md](./features/translation-pipeline.md) | Pipeline dịch & render tiếng Việt (`validate`, `status`, `vision`, `reuse-vision`, `prepare`, `submit`, `resume`, `kaggle-collect`, `continuity-export`, `fonts`), cấu hình GPU, font tùy chỉnh, handoff, continuity nhiều chapter và OCR/detection |
 | [crawler.md](./features/crawler.md) | Crawler đa nguồn độc lập (`mangadex`, `webtoons`, `comix`), hợp đồng provider, exit codes, guard bảo mật và ranh giới `AGPL-3.0` |
+| [upload-flow.md](./features/upload-flow.md) | Uploader độc lập dạng plugin (`tools/kannimy-uploader/`), Unified Upload Flow, Pre-Upload Gate fail-closed, ledger nguyên tử & tích hợp `comiread-cli >= 0.4.2` |
 
 ### Quyết định kiến trúc (`docs/decisions/`)
 
@@ -25,19 +26,21 @@ Xem bảng chỉ mục và template tại [decisions/README.md](./decisions/READ
 
 | Tài liệu | Phạm vi |
 | :--- | :--- |
-| [external-services.md](./specs/external-services.md) | SSOT các dịch vụ bên ngoài (Modal, Kaggle, Hugging Face, MangaDex API/OAuth, Webtoons/Comix, kho model/build), ranh giới credential và phụ thuộc không dùng trực tiếp |
+| [external-services.md](./specs/external-services.md) | SSOT các dịch vụ bên ngoài (Modal, Kaggle, Hugging Face, MangaDex API/OAuth, Webtoons/Comix, Comi Read / `comiread-cli`, kho model/build), ranh giới credential và phụ thuộc không dùng trực tiếp |
 
 ### Tài liệu cục bộ giữ nguyên vị trí (Package-local & Tool-required)
 
 - [../tools/kannimy-crawler/README.md](../tools/kannimy-crawler/README.md) — README gói crawler độc lập
+- [../tools/kannimy-uploader/README.md](../tools/kannimy-uploader/README.md) — README gói uploader độc lập
 - [../assets/vi_pack/README.md](../assets/vi_pack/README.md) — Danh mục và SHA-256 gói tri thức tiếng Việt
 - Project Skills (`.agents/skills/`):
   - [kannimy-crawl-flow](../.agents/skills/kannimy-crawl-flow/SKILL.md) (`v2.2.0`) — luồng cào truyện đa nguồn
   - [kannimy-series-check](../.agents/skills/kannimy-series-check/SKILL.md) (`v1.2.0`) — kiểm tra độ đầy đủ kỹ thuật, cover, metadata & lore trước khi dịch
-  - [kannimy-translate-flow](../.agents/skills/kannimy-translate-flow/SKILL.md) (`v1.1.0`) — luồng dịch & render sau khi có folder truyện
+  - [kannimy-translate-flow](../.agents/skills/kannimy-translate-flow/SKILL.md) (`v1.3.1`) — luồng dịch & render sau khi có folder truyện
+  - [kannimy-upload-flow](../.agents/skills/kannimy-upload-flow/SKILL.md) (`v1.1.0`) — upload tùy chọn bản dịch hoàn chỉnh lên dịch vụ ngoài (mặc định Comi Read)
   - [kannimy-add-text-font](../.agents/skills/kannimy-add-text-font/SKILL.md) (`v1.1.0`) — thêm/kiểm tra/đổi/xóa font tùy chỉnh `.ttf`/`.otf` cho người dùng (văn phong non-tech)
-  - [kannimy-use](../.agents/skills/kannimy-use/SKILL.md) (`v1.1.0`) — orchestrator đầu cuối (crawl → translate, đơn hoặc nhiều chapter)
-  - [kannimy-user-guide](../.agents/skills/kannimy-user-guide/SKILL.md) (`v1.2.0`) — cẩm nang hướng dẫn người dùng cuối (non-tech) & vai trò từng skill
+  - [kannimy-use](../.agents/skills/kannimy-use/SKILL.md) (`v1.1.0`) — orchestrator đầu cuối (crawl → translate → upload tùy chọn, đơn hoặc nhiều chapter)
+  - [kannimy-user-guide](../.agents/skills/kannimy-user-guide/SKILL.md) (`v1.3.0`) — cẩm nang hướng dẫn người dùng cuối (non-tech) & vai trò từng skill
 
 ## 2. Tài liệu lưu trữ lịch sử (`docs/archive/` — Reference Only)
 

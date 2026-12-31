@@ -14,6 +14,8 @@ ADR ghi lại **lý do** dự án chọn một hướng kiến trúc thay vì c�
 | [0006](./0006-user-fonts-and-rare-punctuation-borrowing.md) | Quản lý font cá nhân cô lập, bảo toàn `be_vietnam_pro`, SHA-256 bắt buộc & mượn 7 dấu câu hiếm cùng cỡ chữ căn baseline | Accepted | 2026-12-28 |
 | [0007](./0007-remove-codex-cli-preset.md) | Gỡ preset `codex_cli`, giữ nguyên `generic_cmd` và toàn bộ cơ chế cô lập `TR-06` | Superseded by ADR-0008 | 2026-12-28 |
 | [0008](./0008-remove-generic-cmd-translate.md) | Gỡ hoàn toàn `kannimy translate` và adapter `generic_cmd` (`TR-06`), giữ `antigravity_handoff` và plugin registry | Accepted | 2026-12-28 |
+| [0009](./0009-standalone-uploader-and-comi-read-cli.md) | Uploader độc lập dạng plugin (`tools/kannimy-uploader/`), external CLI `comiread-cli >= 0.4.2`, luồng hợp nhất & ranh giới bảo mật | Accepted | 2026-12-31 |
+| [0010](./0010-uploader-fail-closed-recovery-and-secret-hygiene.md) | Hợp đồng nghiệp vụ fail-closed, đối soát `UNCERTAIN`, kiểm định receipt & vệ sinh bí mật cho Uploader | Accepted | 2026-12-31 |
 
 ## Template (`NNNN-short-title.md`)
 

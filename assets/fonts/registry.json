@@ -1,7 +1,7 @@
 {
   "schema_version": "kannimy-font-registry/1.0",
   "default_font_id": "be_vietnam_pro",
-  "note": "To swap fonts later, add a font directory under assets/fonts/, append an entry here, and pass --font <id> or set KANNIMY_DEFAULT_FONT in .env.",
+  "note": "To add personal fonts without editing this file, use `kannimy fonts`. To swap built-in fonts here, add a font directory under assets/fonts/, append an entry here, and pass --font <id> or export KANNIMY_DEFAULT_FONT in your shell (not loaded from .env).",
   "fonts": {
     "be_vietnam_pro": {
       "family": "Be Vietnam Pro",

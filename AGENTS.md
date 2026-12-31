@@ -12,14 +12,14 @@ Tài liệu ngắn gọn nêu các ranh giới bắt buộc, lệnh chuẩn và 
   - `src/kannimy/vision/regions.py`
   - `src/kannimy/providers/gpu/registry.py`, `src/kannimy/providers/gpu/base.py`
 - Toàn bộ thư mục `chapters/` trong dữ liệu truyện và các output namespace đã chốt.
-- **Cô lập crawler:** `tools/kannimy-crawler/` tuyệt đối không import `kannimy.*`; không bundle binary `AGPL-3.0` (`manga-downloader`) vào repo.
-- **Bảo mật & chống bot:** không đọc/in/upload `.env` hoặc secrets; không bao giờ vượt CAPTCHA/Cloudflare/challenge gate.
+- **Cô lập crawler & uploader:** `tools/kannimy-crawler/` tuyệt đối không import `kannimy.*`; `tools/kannimy-uploader/` tuyệt đối không import `kannimy.*`, `kannan.*`, `kannimy_crawler.*`; không bundle binary `AGPL-3.0` (`manga-downloader`) hay `comiread-cli` vào repo.
+- **Bảo mật, chống bot & quyền upload:** không đọc/in/upload `.env` hoặc secrets (không nạp `COMI_INGEST_KEY` từ `.env`; chỉ allowlist từ môi trường shell riêng cho provider `comi_read`); không bao giờ vượt CAPTCHA/Cloudflare/challenge gate; không bao giờ tự upload ngầm hoặc tự bật `--allow-needs-review`/`--overwrite` khi chưa có xác nhận người dùng.
 - **GPU cloud:** phải xin xác nhận trước khi chạy `vision --provider modal` (trả phí) hoặc `--provider kaggle` (quota GPU). `resume` chỉ chạy CPU.
 - **File gốc bắt buộc giữ ở root:** `LICENSE`, `THIRD_PARTY_NOTICES.md` (được tham chiếu trực tiếp bởi `kaggle_provider.py`, `modal_worker.py` và `test_workspace_and_credentials.py`).
 
 ## 2. Lệnh chuẩn (Windows PowerShell 5.1)
 
-Không dùng `&&` / `||` (dùng `;` và kiểm tra `$LASTEXITCODE`). Luôn lưu/khôi phục `$env:PYTHONPATH` khi chuyển giữa crawler và engine dịch. Chi tiết marker, biến opt-in và quy ước viết test mới xem tại [docs/testing.md](./docs/testing.md).
+Không dùng `&&` / `||` (dùng `;` và kiểm tra `$LASTEXITCODE`). Luôn lưu/khôi phục `$env:PYTHONPATH` khi chuyển giữa engine dịch, crawler và uploader. Chi tiết marker, biến opt-in và quy ước viết test mới xem tại [docs/testing.md](./docs/testing.md).
 
 ```powershell
 # Kiểm thử engine dịch
@@ -29,6 +29,10 @@ python -m pytest -v
 # Kiểm thử crawler độc lập
 $env:PYTHONPATH = (Resolve-Path ".\tools\kannimy-crawler\src").Path
 python -m pytest tools/kannimy-crawler/tests -v
+
+# Kiểm thử uploader độc lập
+$env:PYTHONPATH = (Resolve-Path ".\tools\kannimy-uploader\src").Path
+python -m pytest tools/kannimy-uploader/tests -v
 ```
 
 ## 3. Project Skills (ưu tiên kích hoạt theo tác vụ)
@@ -36,6 +40,7 @@ python -m pytest tools/kannimy-crawler/tests -v
 - Chỉ cào / kiểm tra / liệt kê chapter: `.agents/skills/kannimy-crawl-flow/SKILL.md`
 - Đánh giá độ đầy đủ kỹ thuật, cover, metadata & lore trước khi dịch: `.agents/skills/kannimy-series-check/SKILL.md`
 - Chỉ dịch & render trên folder truyện đã có: `.agents/skills/kannimy-translate-flow/SKILL.md`
+- Upload tùy chọn bản dịch hoàn chỉnh lên dịch vụ ngoài (mặc định Comi Read): `.agents/skills/kannimy-upload-flow/SKILL.md`
 - Thêm, kiểm tra, chuyển đổi, đặt lại hoặc gỡ font tùy chỉnh `.ttf`/`.otf`: `.agents/skills/kannimy-add-text-font/SKILL.md`
 - Đầu cuối từ URL → ảnh dịch tiếng Việt: `.agents/skills/kannimy-use/SKILL.md`
 - Hướng dẫn người dùng cuối (chỉ kích hoạt khi gõ `/kannimy-user-guide`): `.agents/skills/kannimy-user-guide/SKILL.md`

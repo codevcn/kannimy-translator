@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kannimy-uploader"
+version = "0.1.0"
+description = "Standalone, provider-agnostic comic upload tool for kannimy-series/1.0 outputs."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "GPL-3.0-only" }
+dependencies = [
+    "pydantic>=2.10,<3",
+    "pillow>=11.0",
+    "numpy>=1.26",
+    "opencv-python>=4.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+]
+
+[project.scripts]
+kannimy-uploader = "kannimy_uploader.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -v"
+pythonpath = ["src"]
+markers = [
+    "integration: offline integration tests invoking external CLI in temp fixtures (no network)",
+]

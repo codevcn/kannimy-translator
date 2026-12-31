@@ -1,8 +1,8 @@
 ---
 name: kannimy-use
-description: Runs the complete end-to-end Kannimy workflow from a comic URL to finished Vietnamese-translated chapter images by chaining kannimy-crawl-flow and kannimy-translate-flow. Use when the user asks to download and translate a comic/manga/webtoon chapter into Vietnamese in one workflow.
+description: Runs the complete end-to-end Kannimy workflow from a comic URL to finished Vietnamese-translated chapter images (plus optional opt-in upload) by chaining kannimy-crawl-flow, kannimy-translate-flow, and optionally kannimy-upload-flow. Use when the user asks to download and translate a comic/manga/webtoon chapter into Vietnamese in one workflow.
 license: GPL-3.0-only
-compatibility: Requires the kannimy-translator repository with sibling skills kannimy-crawl-flow and kannimy-translate-flow, CLI execution permissions, Python 3.12+, Internet access for crawling, and user-approved cloud GPU credentials (.env) for translation vision stages.
+compatibility: Requires the kannimy-translator repository with sibling skills kannimy-crawl-flow, kannimy-series-check, kannimy-translate-flow, and optional kannimy-upload-flow, CLI execution permissions, Python 3.12+, Internet access for crawling, and user-approved cloud GPU credentials (.env) for translation vision stages.
 metadata:
   author: kannimy-translator
   version: "1.1.0"
@@ -15,6 +15,7 @@ Run the full Kannimy pipeline (single chapter **or** a multi-chapter sequence of
 1. **Acquisition (Phase 1):** `kannimy-crawl-flow` (`.agents/skills/kannimy-crawl-flow/SKILL.md`)
 2. **Pre-Translation Check (optional / recommended for multi-chapter or Webtoons/Comix):** `kannimy-series-check` (`.agents/skills/kannimy-series-check/SKILL.md`)
 3. **Localization & Rendering (Phase 2):** `kannimy-translate-flow` (`.agents/skills/kannimy-translate-flow/SKILL.md`)
+4. **Optional Upload (Phase 3, opt-in):** `kannimy-upload-flow` (`.agents/skills/kannimy-upload-flow/SKILL.md`)
 
 ## Routing Shortcuts
 
@@ -60,6 +61,11 @@ Stop immediately before Phase 2 (and before any GPU call) for any chapter that f
 2. If chapter N is not accepted (`NEEDS_REVIEW`, failed render, or unresolved QA issue), **pause continuity chaining** into chapter `N+1` unless the user explicitly approved independent translation.
 3. Keep `chapters/` untouched; inherit all strict-validator, ledger-reconciliation, and untrusted-data guards. Never report `--provider mock` or partial `--pages` runs as a completed chapter.
 4. Ensure original `PYTHONPATH` is restored when Phase 2 completes or exits with an error.
+
+### Phase 3 — Optional Upload via `kannimy-upload-flow` (Opt-in Only)
+1. **Default behavior (never silently upload):** after translation and verification finish, ask briefly: *"Bạn có muốn upload chapter này lên Comi Read không?"* (or for a batch, reference the completed chapters).
+2. **Explicit upfront request:** if the user already asked to download → translate → upload and specified the destination/target in their prompt, invoke `.agents/skills/kannimy-upload-flow/SKILL.md` directly without redundant confirmation (still respecting dry-run, auth, `NEEDS_REVIEW`, and `UNCERTAIN` safety gates).
+3. Keep upload completely decoupled from translation; an upload failure never rolls back completed Vietnamese chapter outputs.
 
 ## Final Delivery Checklist
 

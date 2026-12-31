@@ -9,6 +9,7 @@ Tài liệu ngắn gọn mô tả cách chạy, cô lập môi trường, phân 
   - `tests/factories.py`: **SSOT dựng dữ liệu giả** `kannimy-series/1.0` & `kannimy-chapter/1.0` (`make_series`, `make_multi_chapter_series`). Test mới phải tái sử dụng module này thay vì copy-paste hàm tạo `series.json` / `chapter.json`.
   - `tests/unit/` (helper dùng chung đặt riêng như `font_test_helpers.py`, `layout_test_helpers.py`), `tests/contract/`, `tests/integration/`.
 - **`tools/kannimy-crawler/tests/`** *(crawler độc lập — zero import `kannimy.*` trong `src/`)*
+- **`tools/kannimy-uploader/tests/`** *(uploader độc lập — zero import `kannimy.*`/`kannan.*`/`kannimy_crawler.*` trong `src/`; marker `integration` cho bài test gọi `comiread-cli >= 0.4.2 pack` offline trên thư mục tạm, không upload thật)*
 
 ## 2. Phân tầng marker & biến môi trường opt-in
 
@@ -46,7 +47,14 @@ try {
   python -m pytest tools/kannimy-crawler/tests -v
 } finally { $env:PYTHONPATH = $prev }
 
-# 4. Đo branch coverage (tạo file tạm .coverage đã gitignore)
+# 4. Uploader độc lập (gồm golden digest parity qua subprocess + real comiread-cli pack offline)
+$prev = $env:PYTHONPATH
+try {
+  $env:PYTHONPATH = (Resolve-Path ".\tools\kannimy-uploader\src").Path
+  python -m pytest tools/kannimy-uploader/tests -v --cov=kannimy_uploader --cov-branch --cov-report=term-missing
+} finally { $env:PYTHONPATH = $prev }
+
+# 5. Đo branch coverage (tạo file tạm .coverage đã gitignore)
 # Engine: thêm --cov=kannimy --cov-branch --cov-report=term-missing
 # Crawler: thêm --cov=kannimy_crawler --cov-branch --cov-report=term-missing
 ```

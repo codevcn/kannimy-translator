@@ -11,6 +11,9 @@ credentials.txt
 # Playwright MCP temporary logs/snapshots
 .playwright-mcp/
 
+# Local test run artifacts (may contain machine-local paths)
+.software-testing/
+
 # Local-only historical prompt (contains personal paths/usernames)
 docs/archive/master-initial-prompt.md
 

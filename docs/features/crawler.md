@@ -1,6 +1,6 @@
 # Crawler Đa Nguồn Độc Lập (`crawler`)
 
-> **Áp dụng cho:** `tools/kannimy-crawler/` (`kannimy-crawler` v2, nghiệm thu `TASK-KANNIMY-CRAWLER-V2` `APPROVED` Round 4/6)
+> **Áp dụng cho:** `tools/kannimy-crawler/` (`kannimy-crawler` `v0.1.0`, nghiệm thu `TASK-KANNIMY-CRAWLER-V2` `APPROVED` Round 4/6)
 > **ADR liên quan:** [ADR-0003](../decisions/0003-multi-provider-crawler-and-external-agpl-binary.md)
 
 ## 1. Hành vi hiện hành
@@ -14,7 +14,7 @@
 | `webtoons` | `webtoons.com` | `manga-downloader` CLI (`staging_fetch`) | `80` | `ttb` |
 | `comix` | `comix.li` | `manga-downloader` CLI (`staging_fetch`, có thể mở Chrome check) | `80` | `ltr` |
 
-- **Lệnh CLI (`python -m kannimy_crawler`):** `providers [--details]`, `inspect`, `list-chapters`, `acquire`, `fetch-cover`, `auth [provider] <login|status|refresh|logout>` (đều hỗ trợ `--json`).
+- **Lệnh CLI (`kannimy-crawler` khi cài qua `uv tool` hoặc `python -m kannimy_crawler`):** `providers [--details]`, `inspect`, `list-chapters`, `acquire`, `fetch-cover`, `auth [provider] <login|status|refresh|logout>` (đều hỗ trợ `--json`).
 - **Exit codes chuẩn:** `0` (`OK`, cho phép `warnings`), `1` (`ERROR`), `2` (`AMBIGUOUS` / tham số-URL sai / capability không hỗ trợ / collision), `3` (`BLOCKED` — CAPTCHA/challenge/login/yêu cầu tương tác, `retryable: false`).
 
 ## 2. An toàn, Hợp đồng & Giới hạn
