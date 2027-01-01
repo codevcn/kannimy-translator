@@ -67,6 +67,7 @@ When replying to the user after running the script, **write in plain, everyday l
 - **`cover_url`:** treated as `optional_notes` when a valid local `cover.<ext>` file, `cover_filename`, and matching `cover_sha256` are already present.
 - **Optional `chapter.json` fields:** empty `chapter_title`, `release_date`, or `scanlation_groups` are `optional_notes` only.
 - **Optional `lore.txt` sections `2..5`:** unfilled template sections are `optional_notes` by default (promoted to `INCOMPLETE` only with `--strict-lore`).
+- **Authoring or optimizing `lore.txt`:** follow the canonical multi-genre specification at [docs/specs/lore-txt-format.md](../../../docs/specs/lore-txt-format.md).
 - **Known CLI crawler caveat:** `webtoons`/`comix` downloads via `manga-downloader` commonly complete with `INCOMPLETE` because `list --json` omits `cover_url`, `authors`, `description`, and `tags`.
 
 ## Hard Rules

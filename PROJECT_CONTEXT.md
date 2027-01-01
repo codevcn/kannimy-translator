@@ -176,6 +176,7 @@ Chỉ mở đúng thư mục/module tương ứng với tác vụ của bạn:
 | Chi tiết crawler đa nguồn, SSRF, exit codes | [docs/features/crawler.md](./docs/features/crawler.md) |
 | Chi tiết uploader độc lập, Pre-Upload Gate & `comiread-cli` | [docs/features/upload-flow.md](./docs/features/upload-flow.md) |
 | Dịch vụ ngoài, env, quota & ranh giới dữ liệu | [docs/specs/external-services.md](./docs/specs/external-services.md) |
+| Cấu trúc `lore.txt` tối ưu cho AI Agent | [docs/specs/lore-txt-format.md](./docs/specs/lore-txt-format.md) |
 | Backlog & câu hỏi thiết kế đang mở | [docs/roadmap.md](./docs/roadmap.md) |
 | **ADR-0001:** Luồng upstream + local agent file-handoff | [0001-upstream-flow-and-local-agent-handoff.md](./docs/decisions/0001-upstream-flow-and-local-agent-handoff.md) |
 | **ADR-0002:** Modal L4 (`bf16`) chính, Kaggle T4 (`fp32`) dự phòng | [0002-gpu-providers-and-precision-policy.md](./docs/decisions/0002-gpu-providers-and-precision-policy.md) |

@@ -27,6 +27,7 @@ Xem bảng chỉ mục và template tại [decisions/README.md](./decisions/READ
 | Tài liệu | Phạm vi |
 | :--- | :--- |
 | [external-services.md](./specs/external-services.md) | SSOT các dịch vụ bên ngoài (Modal, Kaggle, Hugging Face, MangaDex API/OAuth, Webtoons/Comix, Comi Read / `comiread-cli`, kho model/build), ranh giới credential và phụ thuộc không dùng trực tiếp |
+| [lore-txt-format.md](./specs/lore-txt-format.md) | Đặc tả cấu trúc tối ưu, ràng buộc checker, ngân sách context và quy trình biên soạn `lore.txt` đa thể loại cho AI Agent |
 
 ### Tài liệu cục bộ giữ nguyên vị trí (Package-local & Tool-required)
 
