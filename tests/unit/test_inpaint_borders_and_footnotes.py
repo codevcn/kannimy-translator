@@ -20,6 +20,33 @@ def _poly(x1: int, y1: int, x2: int, y2: int) -> list[list[int]]:
     return [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
 
 
+def test_white_mask_surround_at_page_edge_preserves_nearby_rim():
+    image = np.full((80, 140, 3), 255, dtype=np.uint8)
+    image[67:, 55:79] = 0
+    mask = np.zeros(image.shape[:2], dtype=np.uint8)
+    mask[55:, 35:96] = 255
+    entries = [{
+        "bbox_xyxy": (35, 55, 95, 78),
+        "polygons": [_poly(35, 55, 95, 78)],
+        "source_text": "Text at the page edge",
+    }]
+
+    cleaned, decisions = asyncio.run(inpaint_page_routed(image, mask, entries))
+    assert decisions[0].reason == "uniform_white_around_mask"
+    assert np.all(cleaned[67:, 55:79] == 255)
+
+    with_rim = image.copy()
+    with_rim[45:, 100] = 0
+
+    async def retain_source(pre: np.ndarray, effective_mask: np.ndarray) -> np.ndarray:
+        assert not effective_mask[:, 100].any()
+        return pre
+
+    cleaned, decisions = asyncio.run(inpaint_page_routed(with_rim, mask, entries, lama_runner=retain_source))
+    assert decisions[0].reason == "touches_image_border"
+    assert np.array_equal(cleaned[:, 100], with_rim[:, 100])
+
+
 def test_a1_completes_clipped_stroke_on_flat_background_without_touching_border():
     img = np.full((120, 140, 3), 255, dtype=np.uint8)
     # Two stacked textline polygons with a 5px vertical gap (like p003-r005).

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Sequence
 
 import cv2
 import numpy as np
+
+
+_WHITE_CONFIRMATION_RING_WIDTH_PX = 12
+_WHITE_CONFIRMATION_FLAT_RATIO_MIN = 0.995
 
 
 @dataclass(frozen=True)
@@ -137,6 +141,29 @@ def classify_region_background(
             gradient_p95=grad_p95, edge_density=edge_density,
         )
     if grad_p95 > cfg.gradient_p95_max:
+        # A narrow ring can pick up faint source text fringes on white paper.
+        # Recheck with a wider ring only if every other narrow-ring guard passes.
+        if (
+            rw < _WHITE_CONFIRMATION_RING_WIDTH_PX
+            and ring_flat_ratio >= _WHITE_CONFIRMATION_FLAT_RATIO_MIN
+            and med_color.min() >= 250
+            and edge_density <= cfg.edge_density_max
+            and (not unmasked_inside.any() or inside_bg_ratio >= cfg.inside_bg_ratio_min)
+        ):
+            confirmation = classify_region_background(
+                image_rgb,
+                text_mask,
+                bbox_xyxy,
+                config=replace(
+                    cfg,
+                    ring_width_px=_WHITE_CONFIRMATION_RING_WIDTH_PX,
+                    ring_flat_ratio_min=max(cfg.ring_flat_ratio_min, _WHITE_CONFIRMATION_FLAT_RATIO_MIN),
+                ),
+                neighbor_masks=neighbor_masks,
+            )
+            narrow_color = tuple(int(round(float(c))) for c in med_color)
+            if confirmation.is_flat and confirmation.fill_color_rgb == narrow_color:
+                return confirmation
         return FlatBgDecision(
             False, "lama_large", "gradient_detected",
             ring_color_mad=ring_mad, ring_flat_ratio=ring_flat_ratio,

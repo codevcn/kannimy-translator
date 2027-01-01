@@ -164,6 +164,34 @@ def test_c7_flat_background_fixtures_and_mask_only_guarantee():
     assert tuple(cleaned[12, 12]) == (20, 20, 20)
 
 
+def test_inpaint_confirms_white_background_despite_narrow_ring_gradient():
+    image = np.full((170, 200, 3), 255, dtype=np.uint8)
+    image[55:60, 55:145] = 0
+    image[38, 50:150] = 250  # A faint edge close to the polygon.
+    mask = np.zeros(image.shape[:2], dtype=np.uint8)
+    mask[50:110, 50:150] = 255
+    bbox = (40, 40, 160, 120)
+    entries = [{
+        "bbox_xyxy": bbox,
+        "polygons": [[[40, 40], [160, 40], [160, 120], [40, 120]]],
+        "source_text": "A line of text",
+    }]
+
+    cleaned, decisions = asyncio.run(inpaint_page_routed(image, mask, entries))
+
+    assert decisions[0].method == "opencv_flat"
+    assert np.all(cleaned[mask > 0] == 255)
+    assert np.array_equal(cleaned[mask == 0], image[mask == 0])
+
+    # A rim and a nearby text mask outside the narrow ring both block confirmation.
+    rim = image.copy()
+    rim[31, 42:158] = 0
+    neighbors = np.zeros_like(mask)
+    neighbors[31, 65:135] = 255
+    assert classify_region_background(rim, mask, bbox).method == "lama_large"
+    assert classify_region_background(image, mask, bbox, neighbor_masks=neighbors).method == "lama_large"
+
+
 def test_c7_inpaint_page_routed_preserves_empty_ocr_and_outside_mask():
     img = np.full((160, 160, 3), 255, dtype=np.uint8)
     img[10, 10] = (1, 2, 3)  # outside all masks

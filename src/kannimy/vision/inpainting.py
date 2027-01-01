@@ -536,6 +536,44 @@ def _complete_clipped_ink_mask(
     return out
 
 
+def _confirm_white_around_mask(
+    image_rgb: np.ndarray,
+    mask: np.ndarray,
+    polygon_mask: np.ndarray,
+    neighbors_mask: np.ndarray,
+) -> tuple[int, int, int] | None:
+    """Confirm nearly white paper around the actual replacement area, including at page edges."""
+    radius = 8
+    x, y, w, h = cv2.boundingRect(cv2.bitwise_or(mask, polygon_mask))
+    height, width = mask.shape
+    crop = np.s_[max(0, y - radius) : min(height, y + h + radius),
+                 max(0, x - radius) : min(width, x + w + radius)]
+    local_mask = mask[crop]
+    if not local_mask.any():
+        return None
+
+    wide_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
+    near_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+    surround = (cv2.dilate(local_mask, wide_kernel) > 0) | (polygon_mask[crop] > 0)
+    if np.any(surround & (neighbors_mask[crop] > 0)):
+        return None
+
+    tile = image_rgb[crop]
+    outer_pixels = tile[surround & (cv2.dilate(local_mask, near_kernel) == 0)]
+    if len(outer_pixels) < 16:
+        return None
+    color = np.median(outer_pixels, axis=0)
+    if color.min() < 250 or np.max(np.abs(outer_pixels - color)) > 12:
+        return None
+
+    # Faint antialiasing may be present immediately beside the mask. Reject dark
+    # ink there so a connected balloon rim or artwork cannot pass confirmation.
+    ring_pixels = tile[surround & (local_mask == 0)]
+    if np.max(np.abs(ring_pixels - color)) > 24:
+        return None
+    return tuple(int(round(channel)) for channel in color)  # type: ignore[return-value]
+
+
 async def inpaint_page_routed(
     image_rgb: np.ndarray,
     page_mask: np.ndarray | None,
@@ -689,6 +727,14 @@ async def inpaint_page_routed(
                             )
                             if bar_mask.any():
                                 eff_mask = cv2.bitwise_or(eff_mask, bar_mask)
+            if dec.reason in {"gradient_detected", "ring_color_variance_high", "touches_image_border"}:
+                # Reuse the existing LaMa footprint. The fallback changes the
+                # fill method only after the on-page surroundings confirm white.
+                white = _confirm_white_around_mask(image_rgb, eff_mask, raw_poly_masks[idx], raw_neighbors)
+                if white is not None:
+                    clean_img = apply_flat_background_fill(clean_img, eff_mask, white)
+                    decisions[-1] = FlatBgDecision(True, "opencv_flat", "uniform_white_around_mask", white)
+                    continue
             lama_mask = cv2.bitwise_or(lama_mask, eff_mask)
             lama_polygons.extend(entry.get("polygons", []))
 

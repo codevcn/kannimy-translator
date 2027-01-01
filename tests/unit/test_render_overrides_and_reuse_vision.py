@@ -100,6 +100,79 @@ def test_c1_compact_ink_aware_fits_tight_vietnamese_and_still_rejects_impossible
         render_page_regions(clean, [r_imp], {"p001-r002": "Hừm rất dài"}, freg, config=cfg)
 
 
+def test_recovers_shrunken_single_line_at_ocr_size_without_changing_other_text():
+    fonts = FontRegistry()
+    config = RenderConfig(font_id="be_vietnam_pro", min_font_size=10)
+    clean = Image.new("RGB", (280, 220), "white")
+    source = clean.copy()
+    ImageDraw.Draw(source).line((80, 95, 87, 95), fill=(224, 224, 224))
+    small = _make_region("p001-r001", (40, 60, 240, 95)).model_copy(update={"font_size_hint": 35})
+    normal = _make_region("p001-r002", (40, 135, 240, 195)).model_copy(update={"font_size_hint": 35})
+    translations = {small.region_id: "XIN CHÀO.", normal.region_id: "CẢM ƠN."}
+    baseline, _ = render_page_regions(clean, [small, normal], translations, fonts, config=config)
+
+    meta: dict = {}
+    enlarged, _ = render_page_regions(
+        clean, [small, normal], translations, fonts, config=config, source_image=source, render_meta_out=meta
+    )
+    (expansion,) = meta["expanded_regions"]
+    assert expansion["region_id"] == small.region_id
+    assert expansion["font_size_before"] < 0.8 * 35
+    assert expansion["font_size_after"] == 35
+    x1, y1, x2, y2 = expansion["expanded_rect_xyxy"]
+    assert (x1 + x2, y1 + y2) == (40 + 240, 60 + 95)
+    diff = np.any(np.asarray(enlarged) != np.asarray(baseline), axis=2)
+    assert diff[y1:y2, x1:x2].any()
+    diff[y1:y2, x1:x2] = False
+    assert not diff.any()
+
+
+@pytest.mark.parametrize(("width", "expected_size"), [(126, 31), (118, None)])
+def test_font_size_recovery_uses_largest_single_line_size_above_floor(width, expected_size):
+    fonts = FontRegistry()
+    config = RenderConfig(font_id="be_vietnam_pro", min_font_size=10)
+    image = Image.new("RGB", (280, 180), "white")
+    region = _make_region("p001-r001", (55, 60, 55 + width, 98)).model_copy(update={"font_size_hint": 38})
+    translations = {region.region_id: "VẬY NÊN..."}
+    meta: dict = {}
+    rendered, _ = render_page_regions(
+        image, [region], translations, fonts, config=config, source_image=image, render_meta_out=meta
+    )
+
+    if expected_size is None:
+        baseline, _ = render_page_regions(image, [region], translations, fonts, config=config)
+        assert meta["expanded_regions"] == []
+        assert np.array_equal(np.asarray(baseline), np.asarray(rendered))
+    else:
+        (expansion,) = meta["expanded_regions"]
+        assert expansion["font_size_before"] < expected_size
+        assert expansion["font_size_after"] == expected_size
+
+
+@pytest.mark.parametrize("blocker", ["source_rim", "clean_rim", "protected_region"])
+def test_font_size_recovery_keeps_original_layout_when_whitespace_is_blocked(blocker):
+    fonts = FontRegistry()
+    config = RenderConfig(font_id="be_vietnam_pro", min_font_size=10)
+    clean = Image.new("RGB", (280, 180), "white")
+    source = clean.copy()
+    small = _make_region("p001-r001", (40, 60, 240, 95)).model_copy(update={"font_size_hint": 35})
+    regions = [small]
+    translations = {small.region_id: "XIN CHÀO."}
+    if blocker == "protected_region":
+        regions.append(_make_region("p001-r002", (30, 97, 250, 115), ocr_empty=True))
+    else:
+        image = source if blocker == "source_rim" else clean
+        ImageDraw.Draw(image).line((0, 97, 279, 97), fill=(20, 20, 20))
+    baseline, _ = render_page_regions(clean, regions, translations, fonts, config=config)
+
+    meta: dict = {}
+    result, _ = render_page_regions(
+        clean, regions, translations, fonts, config=config, source_image=source, render_meta_out=meta
+    )
+    assert meta["expanded_regions"] == []
+    assert np.array_equal(np.asarray(baseline), np.asarray(result))
+
+
 def test_c2_safe_whitespace_expansion_checks_both_source_and_clean_and_blocks_artwork():
     freg = FontRegistry()
     cfg = RenderConfig(min_font_size=10, overflow_policy="error")

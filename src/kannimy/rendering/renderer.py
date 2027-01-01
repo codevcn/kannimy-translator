@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import math
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from itertools import product
 from pathlib import Path
 from typing import Any
 
@@ -431,7 +432,7 @@ def _try_render_rect(
     char_font_overrides: dict[str, str] | None = None,
     excl_mask: np.ndarray | None,
     rendered_ink_canvas: np.ndarray | None,
-) -> tuple[Image.Image, int, int, np.ndarray]:
+) -> tuple[tuple[Image.Image, int, int, np.ndarray], FittedLayout]:
     rx1, ry1, rx2, ry2 = rect
     bw, bh = rx2 - rx1, ry2 - ry1
     eff_pad = _effective_padding(bw, bh, cfg.padding_px)
@@ -493,7 +494,7 @@ def _try_render_rect(
             raise LayoutOverflowError(
                 f"Actual ink collision ({col}) for '{region.region_id}' inside rect {rect}."
             )
-    return layer, px, py, ink
+    return (layer, px, py, ink), layout
 
 
 def _is_uniform_bright_white(arr: np.ndarray, rect: tuple[int, int, int, int]) -> bool:
@@ -511,6 +512,8 @@ def _strip_is_safe_white(
     rect: tuple[int, int, int, int],
     orig: tuple[int, int, int, int],
     excl_dilated: np.ndarray,
+    *,
+    allow_source_fringe: bool = False,
 ) -> bool:
     x1, y1, x2, y2 = rect
     ox1, oy1, ox2, oy2 = orig
@@ -521,13 +524,31 @@ def _strip_is_safe_white(
     mask_new[oy1 - y1 : oy2 - y1, ox1 - x1 : ox2 - x1] = False
     if not np.any(mask_new):
         return False
-    for arr in (src_arr, clean_arr):
+    for index, arr in enumerate((src_arr, clean_arr)):
         orig_patch = arr[oy1:oy2, ox1:ox2]
         orig_lum = 0.299 * orig_patch[..., 0] + 0.587 * orig_patch[..., 1] + 0.114 * orig_patch[..., 2]
         ref_med = float(np.percentile(orig_lum, 50))
         patch = arr[y1:y2, x1:x2]
         lum = 0.299 * patch[..., 0] + 0.587 * patch[..., 1] + 0.114 * patch[..., 2]
         new_lum = lum[mask_new]
+        if index == 0 and allow_source_fringe:
+            fringe = new_lum < max(235.0, float(new_lum.max()) - 15.0)
+            if fringe.any():
+                # Allow sparse gray antialiasing up to two pixels beyond the OCR box
+                # in the source only. The clean image still has to pass the strict check.
+                yy, xx = np.nonzero(mask_new)
+                near_box = (
+                    (xx + x1 >= ox1 - 2) & (xx + x1 < ox2 + 2)
+                    & (yy + y1 >= oy1 - 2) & (yy + y1 < oy2 + 2)
+                )
+                if (
+                    new_lum.min() < 220
+                    or fringe.mean() > 0.01
+                    or not np.all(near_box[fringe])
+                    or np.any(np.ptp(patch[mask_new][fringe], axis=1) > 12)
+                ):
+                    return False
+                new_lum = new_lum[~fringe]
         if (
             float(new_lum.min()) < 235.0
             or float(abs(float(np.percentile(new_lum, 50)) - ref_med)) > 6.0
@@ -550,6 +571,7 @@ def _build_safe_whitespace_expansion_candidates(
     max_expand_per_side: int = 24,
     max_area_ratio: float = 3.0,
     neighbor_clearance_px: int = 2,
+    for_font_size_recovery: bool = False,
 ) -> list[tuple[int, int, int, int]]:
     """
     TR-07 A2: Conservatively expand a horizontal box into verified flat white space on BOTH source
@@ -583,13 +605,46 @@ def _build_safe_whitespace_expansion_candidates(
                 continue
             seen.add(rect)
             rx1, ry1, rx2, ry2 = rect
+            if for_font_size_recovery and (rx1 + rx2 != ox1 + ox2 or ry1 + ry2 != oy1 + oy2):
+                continue
             area = (rx2 - rx1) * (ry2 - ry1)
             if area <= orig_area or area > orig_area * max_area_ratio:
                 continue
-            if _strip_is_safe_white(src_arr, clean_arr, rect, orig, excl_dilated):
+            if _strip_is_safe_white(
+                src_arr, clean_arr, rect, orig, excl_dilated, allow_source_fringe=for_font_size_recovery
+            ):
                 cands.append(rect)
     cands.sort(key=lambda r: ((r[2] - r[0]) * (r[3] - r[1]), r))
     return cands
+
+
+def _expansion_exclusion_mask(
+    region_id: str,
+    regions: list[RegionRecord],
+    polys_by_id: dict[str, list[np.ndarray]],
+    img_h: int,
+    img_w: int,
+    restoration_mask: np.ndarray | None,
+    rendered_ink: np.ndarray | None,
+    *,
+    protect_other_boxes: bool = False,
+) -> np.ndarray:
+    other_polys: list[np.ndarray] = []
+    for other in regions:
+        if other.region_id == region_id:
+            continue
+        polygons = polys_by_id.get(other.region_id, [])
+        other_polys.extend(polygons)
+        if protect_other_boxes or not polygons:
+            x1, y1, x2, y2 = other.bbox_xyxy
+            if x2 > x1 and y2 > y1:
+                other_polys.append(np.array([[x1, y1], [x2, y1], [x2, y2], [x1, y2]], dtype=np.float32))
+    mask = _rasterize_polys(other_polys, img_h, img_w)
+    if restoration_mask is not None:
+        mask |= restoration_mask
+    if rendered_ink is not None:
+        mask |= rendered_ink
+    return mask
 
 
 def _try_render_compact_rect(
@@ -915,7 +970,7 @@ def render_page_regions(
                     if excl_mask is not None:
                         for cand_rect in _build_safe_rect_candidates((x1, y1, x2, y2), excl_mask):
                             try:
-                                rot_layer, px, py, ink_mask = _try_render_rect(
+                                (rot_layer, px, py, ink_mask), _ = _try_render_rect(
                                     text_nfc, cand_rect, region, selected_font_id, font_registry, cfg, min_font_size,
                                     fg_rgb, stroke_rgb, stroke_w, img_w, img_h,
                                     char_font_overrides=char_font_overrides,
@@ -1002,7 +1057,7 @@ def render_page_regions(
             used_compact = False
             for cand_rect in candidates:
                 try:
-                    placed_res = _try_render_rect(
+                    placed_res, _ = _try_render_rect(
                         text_nfc, cand_rect, region, selected_font_id, font_registry, cfg, min_font_size,
                         fg_rgb, stroke_rgb, stroke_w, img_w, img_h,
                         char_font_overrides=char_font_overrides,
@@ -1032,9 +1087,10 @@ def render_page_regions(
             layer_to_paste, px, py, ink_mask = placed_res
 
         else:
+            orig_rect = (x1, y1, x2, y2)
             try:
-                layer_to_paste, px, py, ink_mask = _try_render_rect(
-                    text_nfc, (x1, y1, x2, y2), region, selected_font_id, font_registry, cfg, min_font_size,
+                (layer_to_paste, px, py, ink_mask), layout = _try_render_rect(
+                    text_nfc, orig_rect, region, selected_font_id, font_registry, cfg, min_font_size,
                     fg_rgb, stroke_rgb, stroke_w, img_w, img_h,
                     char_font_overrides=char_font_overrides,
                     excl_mask=excl_mask, rendered_ink_canvas=rendered_ink_canvas,
@@ -1052,31 +1108,19 @@ def render_page_regions(
                     compact_fallback_regions.append(region.region_id)
                 elif src_arr is not None and region.direction != "v":
                     # TR-07 A2: Safe white-space expansion verified on BOTH source and clean images.
-                    other_polys: list[np.ndarray] = []
-                    for rr in regions:
-                        if rr.region_id == region.region_id:
-                            continue
-                        other_polys.extend(polys_by_id.get(rr.region_id, []))
-                        if not polys_by_id.get(rr.region_id):
-                            bx1, by1, bx2, by2 = rr.bbox_xyxy
-                            if bx2 > bx1 and by2 > by1:
-                                other_polys.append(
-                                    np.array([[bx1, by1], [bx2, by1], [bx2, by2], [bx1, by2]], dtype=np.float32)
-                                )
-                    other_mask = _rasterize_polys(other_polys, img_h, img_w) if other_polys else np.zeros((img_h, img_w), dtype=bool)
-                    if restoration_union_mask is not None and np.any(restoration_union_mask):
-                        other_mask = other_mask | restoration_union_mask
-                    if rendered_ink_canvas is not None:
-                        other_mask = other_mask | rendered_ink_canvas
+                    other_mask = _expansion_exclusion_mask(
+                        region.region_id, regions, polys_by_id, img_h, img_w,
+                        restoration_union_mask, rendered_ink_canvas,
+                    )
                     exp_cands = _build_safe_whitespace_expansion_candidates(
-                        (x1, y1, x2, y2), img_w, img_h, src_arr, clean_arr, other_mask
+                        orig_rect, img_w, img_h, src_arr, clean_arr, other_mask
                     )
                     placed_exp = None
                     used_rect = None
                     used_compact_exp = False
                     for er in exp_cands:
                         try:
-                            placed_exp = _try_render_rect(
+                            placed_exp, _ = _try_render_rect(
                                 text_nfc, er, region, selected_font_id, font_registry, cfg, min_font_size,
                                 fg_rgb, stroke_rgb, stroke_w, img_w, img_h,
                                 char_font_overrides=char_font_overrides,
@@ -1109,6 +1153,51 @@ def render_page_regions(
                         compact_fallback_regions.append(region.region_id)
                 else:
                     raise std_exc
+            else:
+                preferred_size = min(cfg.max_font_size, region.font_size_hint or 0)
+                min_recovery_size = math.ceil(0.8 * preferred_size)
+                if (
+                    src_arr is not None
+                    and src_arr.shape == clean_arr.shape
+                    and region.direction == "h"
+                    and len(self_polys) == 1
+                    and not has_overlap[region.region_id]
+                    and cfg.alignment == "center"
+                    and cfg.overflow_policy == "error"
+                    and len(layout.lines) == 1
+                    and layout.font_size < min_recovery_size
+                ):
+                    other_mask = _expansion_exclusion_mask(
+                        region.region_id, regions, polys_by_id, img_h, img_w,
+                        restoration_union_mask, rendered_ink_canvas, protect_other_boxes=True,
+                    )
+                    exp_cands = _build_safe_whitespace_expansion_candidates(
+                        orig_rect, img_w, img_h, src_arr, clean_arr, other_mask, for_font_size_recovery=True
+                    )
+                    font_sizes = range(preferred_size, min_recovery_size - 1, -1)
+                    for font_size, rect in product(font_sizes, exp_cands):
+                        try:
+                            placed_larger, larger_layout = _try_render_rect(
+                                text_nfc, rect, region, selected_font_id, font_registry,
+                                replace(cfg, max_font_size=font_size), font_size,
+                                fg_rgb, stroke_rgb, stroke_w, img_w, img_h,
+                                char_font_overrides=char_font_overrides,
+                                excl_mask=excl_mask, rendered_ink_canvas=rendered_ink_canvas,
+                            )
+                        except LayoutOverflowError:
+                            continue
+                        if len(larger_layout.lines) != 1:
+                            continue
+                        layer_to_paste, px, py, ink_mask = placed_larger
+                        expanded_regions.append({
+                            "region_id": region.region_id,
+                            "orig_bbox_xyxy": list(orig_rect),
+                            "expanded_rect_xyxy": list(rect),
+                            "used_compact": False,
+                            "font_size_before": layout.font_size,
+                            "font_size_after": larger_layout.font_size,
+                        })
+                        break
 
         _composite_rgba(canvas, layer_to_paste, px, py)
 
