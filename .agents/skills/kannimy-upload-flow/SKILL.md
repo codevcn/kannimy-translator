@@ -32,11 +32,11 @@ Chốt rõ và dùng **đúng cùng một bộ tham số** cho mọi bước sau
 $prev = $env:PYTHONPATH
 $env:PYTHONPATH = (Resolve-Path ".\tools\kannimy-uploader\src").Path
 try {
-  python -m kannimy_uploader providers --json
+  python -m kannimy_uploader.cli providers --json
   if ($LASTEXITCODE -ne 0) { throw "providers failed (exit $LASTEXITCODE)" }
-  python -m kannimy_uploader auth-status --service <service> --profile <profile> --server <server> --json
+  python -m kannimy_uploader.cli auth-status --service <service> --profile <profile> --server <server> --json
   if ($LASTEXITCODE -ne 0) { throw "auth-status failed (exit $LASTEXITCODE)" }
-  python -m kannimy_uploader targets --service <service> --profile <profile> --server <server> --json
+  python -m kannimy_uploader.cli targets --service <service> --profile <profile> --server <server> --json
   if ($LASTEXITCODE -ne 0) { throw "targets failed (exit $LASTEXITCODE)" }
 } finally {
   $env:PYTHONPATH = $prev
@@ -52,7 +52,7 @@ $prev = $env:PYTHONPATH
 $env:PYTHONPATH = (Resolve-Path ".\tools\kannimy-uploader\src").Path
 try {
   # Thay --chapters <ch1> <ch2> bằng --chapter <ch> hoặc --all tùy phạm vi ở Bước 1.
-  python -m kannimy_uploader upload "<series_dir>" --chapters <ch1> <ch2> --output-ns <ns> --service <service> --profile <profile> --server <server> --target <target> --dry-run --json
+  python -m kannimy_uploader.cli upload "<series_dir>" --chapters <ch1> <ch2> --output-ns <ns> --service <service> --profile <profile> --server <server> --target <target> --dry-run --json
   if ($LASTEXITCODE -ne 0) { throw "dry-run failed (exit $LASTEXITCODE)" }
 } finally {
   $env:PYTHONPATH = $prev
@@ -73,11 +73,11 @@ $prev = $env:PYTHONPATH
 $env:PYTHONPATH = (Resolve-Path ".\tools\kannimy-uploader\src").Path
 try {
   # Đọc trạng thái cục bộ (chỉ đọc, tự ẩn upload_id không an toàn/nhiễm bí mật)
-  python -m kannimy_uploader status "<series_dir>" --chapter <ch> --output-ns <ns> --service <service> --json
+  python -m kannimy_uploader.cli status "<series_dir>" --chapter <ch> --output-ns <ns> --service <service> --json
   if ($LASTEXITCODE -ne 0) { throw "status failed (exit $LASTEXITCODE)" }
 
   # Chỉ chạy resume cho SESSION_OPEN / SCAN_PENDING / FAILED_RETRYABLE còn upload_id hợp lệ
-  python -m kannimy_uploader resume "<series_dir>" --chapter <ch> --output-ns <ns> --service <service> --profile <profile> --server <server> --target <target> --json
+  python -m kannimy_uploader.cli resume "<series_dir>" --chapter <ch> --output-ns <ns> --service <service> --profile <profile> --server <server> --target <target> --json
   if ($LASTEXITCODE -ne 0) { throw "resume failed (exit $LASTEXITCODE)" }
 } finally {
   $env:PYTHONPATH = $prev

@@ -116,7 +116,7 @@ Chỉ mở đúng thư mục/module tương ứng với tác vụ của bạn:
 
 - **Engine (`kannimy` hoặc `python -m kannimy.cli`):** `validate`, `status`, `vision`, `reuse-vision`, `prepare`, `submit`, `resume` *(hỗ trợ `--compare`, `--render-overrides`)*, `kaggle-collect`, `continuity-export`, `fonts` *(`list`, `verify`, `add`, `use`, `reset`, `remove`)*.
 - **Crawler (`kannimy-crawler` hoặc `python -m kannimy_crawler`):** `providers`, `inspect`, `list-chapters`, `acquire`, `fetch-cover`, `auth` *(`[provider] login|status|refresh|logout`)*.
-- **Uploader (`kannimy-uploader` hoặc `python -m kannimy_uploader`):** `6` lệnh (`providers`, `auth-status`, `targets` *(alias `libraries`)*, `status`, `upload`, `resume`).
+- **Uploader (`kannimy-uploader` hoặc `python -m kannimy_uploader.cli`):** `6` lệnh (`providers`, `auth-status`, `targets` *(alias `libraries`)*, `status`, `upload`, `resume`).
 
 ### 5.2. Project Skills (`.agents/skills/`)
 

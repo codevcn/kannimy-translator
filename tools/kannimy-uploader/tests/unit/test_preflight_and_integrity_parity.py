@@ -191,3 +191,123 @@ def test_needs_review_policy_and_checkpoint_namespace_scoping(tmp_path: Path) ->
     )
     with pytest.raises(NeedsReviewError):
         validate_chapter_for_upload(sdir2, "chapter_01", "modal_v1")
+
+
+def _setup_reused_chapter(sdir: Path, *, src_ns: str = "modal_v1", dst_ns: str = "modal_v2") -> dict:
+    build_series_root(sdir)
+    info = add_complete_chapter(sdir, output_ns=dst_ns, with_mask=True, with_preserve_override=False)
+    ns_dir = info["ns_dir"]
+    art = info["artifact"]
+
+    snap = json.loads((ns_dir / "input_snapshot.json").read_text(encoding="utf-8"))
+    snap["logical_job_key"] = f"demo-series/chapter_01/{src_ns}"
+    if "output_namespace" in snap:
+        snap["output_namespace"] = src_ns
+    write_json(ns_dir / "input_snapshot.json", snap)
+
+    vm = {
+        "schema_version": "kannimy-vision-meta/1.0",
+        "job_id": art["job_id"],
+        "artifact_sha256": art["artifact_sha256"],
+        "provider": art["provider"],
+    }
+    write_json(ns_dir / "vision_meta.json", vm)
+
+    copied = {
+        "regions.json": compute_sha256(ns_dir / "regions.json"),
+        "input_snapshot.json": compute_sha256(ns_dir / "input_snapshot.json"),
+        "vision_meta.json": compute_sha256(ns_dir / "vision_meta.json"),
+    }
+    for pg in art["pages"]:
+        copied[f"clean/{pg['clean_filename']}"] = compute_sha256(ns_dir / "clean" / pg["clean_filename"])
+        if pg.get("mask_filename"):
+            copied[f"masks/{pg['mask_filename']}"] = compute_sha256(ns_dir / "masks" / pg["mask_filename"])
+
+    vr = {
+        "schema_version": "kannimy-vision-reuse/1.0",
+        "series_slug": "demo-series",
+        "chapter_id": "chapter_01",
+        "source_output_ns": src_ns,
+        "target_output_ns": dst_ns,
+        "source_job_id": art["job_id"],
+        "logical_job_key": snap["logical_job_key"],
+        "source_provider": art["provider"],
+        "artifact_sha256": art["artifact_sha256"],
+        "incremental_gpu_cost_usd": 0.0,
+        "copied_files_sha256": copied,
+        "reused_at": "2027-01-02T00:00:00+00:00",
+    }
+    write_json(ns_dir / "vision_reuse.json", vr)
+
+    report = json.loads((ns_dir / "test_report.json").read_text(encoding="utf-8"))
+    report["metadata"]["reused_vision"] = vr
+    write_json(ns_dir / "test_report.json", report)
+    return {"ns_dir": ns_dir, "vr": vr, "report": report}
+
+
+def test_preflight_passes_valid_reused_vision_namespace(tmp_path: Path) -> None:
+    sdir = tmp_path / "series"
+    _setup_reused_chapter(sdir)
+    vc = validate_chapter_for_upload(sdir, "chapter_01", "modal_v2")
+    assert vc.output_ns == "modal_v2"
+    assert vc.page_count == 2
+
+
+@pytest.mark.parametrize("tamper", [
+    "missing_vision_reuse",
+    "same_source_and_target_ns",
+    "source_ns_traversal",
+    "copied_sha_mismatch",
+    "unexpected_copied_key",
+    "missing_required_copied_key",
+    "report_missing_reused_vision",
+    "report_unexpected_reused_vision",
+    "corrupt_reuse_with_matching_key",
+])
+def test_preflight_rejects_invalid_vision_reuse(tmp_path: Path, tamper: str) -> None:
+    sdir = tmp_path / "series"
+    setup = _setup_reused_chapter(sdir)
+    ns_dir = setup["ns_dir"]
+    vr = dict(setup["vr"])
+    report = dict(setup["report"])
+
+    if tamper == "missing_vision_reuse":
+        (ns_dir / "vision_reuse.json").unlink()
+    elif tamper == "same_source_and_target_ns":
+        vr["source_output_ns"] = "modal_v2"
+        vr["logical_job_key"] = "demo-series/chapter_01/modal_v2"
+        write_json(ns_dir / "vision_reuse.json", vr)
+    elif tamper == "source_ns_traversal":
+        vr["source_output_ns"] = "../evil"
+        write_json(ns_dir / "vision_reuse.json", vr)
+    elif tamper == "copied_sha_mismatch":
+        vr["copied_files_sha256"] = dict(vr["copied_files_sha256"], **{"vision_meta.json": "0" * 64})
+        write_json(ns_dir / "vision_reuse.json", vr)
+    elif tamper == "unexpected_copied_key":
+        vr["copied_files_sha256"] = dict(
+            vr["copied_files_sha256"],
+            **{"handoff/state.json": compute_sha256(ns_dir / "handoff/state.json")},
+        )
+        write_json(ns_dir / "vision_reuse.json", vr)
+    elif tamper == "missing_required_copied_key":
+        copied = dict(vr["copied_files_sha256"])
+        copied.pop("vision_meta.json")
+        vr["copied_files_sha256"] = copied
+        write_json(ns_dir / "vision_reuse.json", vr)
+    elif tamper == "report_missing_reused_vision":
+        report["metadata"] = dict(report["metadata"], reused_vision=None)
+        write_json(ns_dir / "test_report.json", report)
+    elif tamper == "report_unexpected_reused_vision":
+        (ns_dir / "vision_reuse.json").unlink()
+        snap = json.loads((ns_dir / "input_snapshot.json").read_text(encoding="utf-8"))
+        snap["logical_job_key"] = "demo-series/chapter_01/modal_v2"
+        write_json(ns_dir / "input_snapshot.json", snap)
+    elif tamper == "corrupt_reuse_with_matching_key":
+        snap = json.loads((ns_dir / "input_snapshot.json").read_text(encoding="utf-8"))
+        snap["logical_job_key"] = "demo-series/chapter_01/modal_v2"
+        write_json(ns_dir / "input_snapshot.json", snap)
+        write_json(ns_dir / "vision_reuse.json", {"schema_version": "bad"})
+
+    expected_exc = PathSecurityError if tamper == "source_ns_traversal" else IntegrityError
+    with pytest.raises(expected_exc):
+        validate_chapter_for_upload(sdir, "chapter_01", "modal_v2")

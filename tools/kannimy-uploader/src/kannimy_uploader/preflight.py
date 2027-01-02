@@ -59,6 +59,96 @@ _SERIES_ARCHIVE_FIELDS = (
 )
 
 
+_ALLOWED_REUSE_ROOT_FILES = frozenset({"regions.json", "input_snapshot.json", "vision_meta.json"})
+_ALLOWED_REUSE_SUBDIRS = frozenset({"clean", "masks"})
+
+
+def _verify_vision_reuse_provenance(
+    series_dir: Path,
+    series_slug: str,
+    chapter_id: str,
+    output_ns: str,
+    artifact: dict[str, Any],
+    art_job_id: str,
+    art_provider: str,
+    snap: dict[str, Any],
+) -> tuple[dict[str, Any], str]:
+    """Fail-closed verification of vision_reuse.json (kannimy-vision-reuse/1.0)."""
+    vr_path = resolve_output_subpath(
+        series_dir, chapter_id, output_ns, "vision_reuse.json", label="vision_reuse.json"
+    )
+    vr = load_json_no_duplicates(vr_path, label="vision_reuse.json")
+    if not isinstance(vr, dict) or vr.get("schema_version") != "kannimy-vision-reuse/1.0":
+        raise IntegrityError("Invalid vision_reuse.json schema.")
+    if vr.get("series_slug") != series_slug:
+        raise IntegrityError("vision_reuse.json series_slug mismatch.")
+    if vr.get("chapter_id") != chapter_id:
+        raise IntegrityError("vision_reuse.json chapter_id mismatch.")
+    if vr.get("target_output_ns") != output_ns:
+        raise IntegrityError("vision_reuse.json target_output_ns mismatch.")
+
+    src_ns = vr.get("source_output_ns")
+    if not isinstance(src_ns, str) or not src_ns.strip():
+        raise IntegrityError("vision_reuse.json missing source_output_ns.")
+    src_ns = validate_safe_namespace(src_ns)
+    if src_ns == output_ns:
+        raise IntegrityError("vision_reuse.json source_output_ns must differ from target_output_ns.")
+
+    expected_src_logical = f"{series_slug}/{chapter_id}/{src_ns}"
+    if snap.get("logical_job_key") != expected_src_logical:
+        raise IntegrityError(
+            f"input_snapshot.json logical_job_key mismatch for reuse: {snap.get('logical_job_key')!r} != {expected_src_logical!r}."
+        )
+    if vr.get("logical_job_key") != expected_src_logical:
+        raise IntegrityError(
+            f"vision_reuse.json logical_job_key mismatch: {vr.get('logical_job_key')!r} != {expected_src_logical!r}."
+        )
+    if vr.get("source_job_id") != art_job_id:
+        raise IntegrityError("vision_reuse.json source_job_id mismatch against regions.json.")
+
+    vr_prov = vr.get("source_provider")
+    if not isinstance(vr_prov, str) or not vr_prov.strip():
+        raise IntegrityError("vision_reuse.json missing source_provider.")
+    if vr_prov.strip().lower() == "mock":
+        raise IntegrityError("Refusing reused vision output from mock provider.")
+    if vr_prov.strip().lower() != art_provider.strip().lower():
+        raise IntegrityError("vision_reuse.json source_provider mismatch against regions.json.")
+
+    art_sha = str(artifact.get("artifact_sha256") or "").lower()
+    if str(vr.get("artifact_sha256") or "").lower() != art_sha:
+        raise IntegrityError("vision_reuse.json artifact_sha256 mismatch against regions.json.")
+
+    copied = vr.get("copied_files_sha256")
+    if not isinstance(copied, dict) or not copied:
+        raise IntegrityError("vision_reuse.json missing non-empty copied_files_sha256.")
+
+    required_keys: set[str] = set(_ALLOWED_REUSE_ROOT_FILES)
+    for pg in artifact["pages"]:
+        required_keys.add(f"clean/{pg['clean_filename']}")
+        if pg.get("mask_filename"):
+            required_keys.add(f"masks/{pg['mask_filename']}")
+    missing_keys = sorted(required_keys - set(copied.keys()))
+    if missing_keys:
+        raise IntegrityError(f"vision_reuse.json copied_files_sha256 missing required entries: {missing_keys}.")
+
+    for rel_key, expected_sha in copied.items():
+        if not isinstance(rel_key, str) or not isinstance(expected_sha, str) or not SHA256_HEX_RE.match(expected_sha):
+            raise IntegrityError(f"Invalid entry in vision_reuse.json copied_files_sha256: {rel_key!r}")
+        parts = validate_safe_relative_posix_path(rel_key, label="vision_reuse copied file")
+        if not (
+            (len(parts) == 1 and parts[0] in _ALLOWED_REUSE_ROOT_FILES)
+            or (len(parts) == 2 and parts[0] in _ALLOWED_REUSE_SUBDIRS)
+        ):
+            raise IntegrityError(f"Unexpected file path in vision_reuse.json copied_files_sha256: {rel_key!r}")
+        fpath = resolve_output_subpath(series_dir, chapter_id, output_ns, *parts, label=f"vision_reuse:{rel_key}")
+        if not fpath.is_file():
+            raise IntegrityError(f"Reused file missing on disk: {rel_key}")
+        if compute_sha256(fpath).lower() != expected_sha.lower():
+            raise IntegrityError(f"Reused file SHA-256 mismatch for '{rel_key}'.")
+
+    return vr, src_ns
+
+
 def _load_and_validate_series(series_dir: Path) -> tuple[dict[str, Any], bool, str | None, str | None, dict[str, Any]]:
     ensure_no_reparse_ancestors(series_dir, label="series_dir")
     if not series_dir.is_dir():
@@ -473,7 +563,23 @@ def validate_chapter_for_upload(
     has_logical_key = "logical_job_key" in snap
     if not has_provider_field and not has_logical_key:
         raise IntegrityError("input_snapshot.json missing both 'provider' and 'logical_job_key' provenance fields.")
-    if has_logical_key and snap.get("logical_job_key") != expected_logical_key:
+
+    vr_raw = ns_dir / "vision_reuse.json"
+    has_reuse_file = vr_raw.exists() or is_symlink_or_reparse_point(vr_raw)
+    reuse_meta: dict[str, Any] | None = None
+    reuse_source_ns: str | None = None
+    if has_reuse_file:
+        reuse_meta, reuse_source_ns = _verify_vision_reuse_provenance(
+            series_dir,
+            series["slug"],
+            chapter_id,
+            output_ns,
+            artifact,
+            art_job_id,
+            art_provider,
+            snap,
+        )
+    elif has_logical_key and snap.get("logical_job_key") != expected_logical_key:
         raise IntegrityError(
             f"input_snapshot.json logical_job_key mismatch: {snap.get('logical_job_key')!r} != {expected_logical_key!r}."
         )
@@ -484,9 +590,10 @@ def validate_chapter_for_upload(
 
     if "chapter_id" in snap and snap.get("chapter_id") != chapter_id:
         raise IntegrityError(f"input_snapshot.json chapter_id mismatch: {snap.get('chapter_id')!r} != '{chapter_id}'.")
-    if "output_namespace" in snap and snap.get("output_namespace") != output_ns:
+    expected_snap_ns = reuse_source_ns if reuse_source_ns is not None else output_ns
+    if "output_namespace" in snap and snap.get("output_namespace") != expected_snap_ns:
         raise IntegrityError(
-            f"input_snapshot.json output_namespace mismatch: {snap.get('output_namespace')!r} != '{output_ns}'."
+            f"input_snapshot.json output_namespace mismatch: {snap.get('output_namespace')!r} != '{expected_snap_ns}'."
         )
     if "selected_pages" in snap and snap["selected_pages"] is not None:
         sel = snap["selected_pages"]
@@ -594,6 +701,26 @@ def validate_chapter_for_upload(
     metadata = report.get("metadata")
     if not isinstance(metadata, dict):
         raise IntegrityError("test_report.json metadata must be a JSON object.")
+    rep_rv = metadata.get("reused_vision")
+    if reuse_meta is not None:
+        if not isinstance(rep_rv, dict):
+            raise IntegrityError("test_report.json missing metadata.reused_vision for reused namespace.")
+        for rk in (
+            "schema_version",
+            "series_slug",
+            "chapter_id",
+            "source_output_ns",
+            "target_output_ns",
+            "source_job_id",
+            "logical_job_key",
+            "source_provider",
+            "artifact_sha256",
+            "copied_files_sha256",
+        ):
+            if rep_rv.get(rk) != reuse_meta.get(rk):
+                raise IntegrityError(f"test_report.json metadata.reused_vision mismatch on '{rk}'.")
+    elif rep_rv is not None:
+        raise IntegrityError("test_report.json declares metadata.reused_vision without vision_reuse.json.")
     if str(metadata.get("handoff_revision_sha256") or "").lower() != active_rev.lower():
         raise IntegrityError("test_report.json is stale relative to active handoff revision (re-run CPU resume).")
     sha_map = metadata.get("translated_sha256")

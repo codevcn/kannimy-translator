@@ -8,7 +8,7 @@ Package độc lập **`kannimy-uploader`** (`GPL-3.0-only`, **zero import** `ka
 ## 1. Kiến trúc & Nguyên tắc
 
 - **Unified Upload Flow:** dùng **một pipeline duy nhất** cho cả `1` chapter (`--chapter`) và nhiều chapter (`--chapters` / `--all`), sắp xếp bằng `Decimal(chapter_number)` (hỗ trợ `12` → `12.5` → `13`), phát cảnh báo `GAP_DETECTED` khi thiếu số nguyên giữa chuỗi (không tự tải thêm).
-- **Fail-closed Pre-Upload Gate toàn batch:** trước khi lock, pack hoặc gọi mạng cho bất kỳ chapter nào, mọi chapter được chọn phải qua đủ lớp kiểm tra: `series.json` (+ cover và metadata đưa vào `input_fingerprint`), `chapter.json` + ảnh nguồn SHA-256, `input_snapshot.json` (`COMPLETED`, đối chiếu `logical_job_key`/`provider` và chặn `selected_pages` không đầy đủ), `vision_meta.json` (nếu có), `regions.json` (đối chiếu 1-to-1 `source_filename`/`source_sha256`/kích thước/`page_index` `0..N-1` với `chapter.json`) + `clean/` + `masks/`, `handoff/state.json` (`total_chunks` int đúng, đủ `request_file` & `response_file`, `SUBMITTED` đủ chunk + active revision), `test_report.json` (`cpu_resume`, không phải `mock`, đủ số trang, hai cờ integrity `true`, `errors: []`, khớp `handoff_revision_sha256`), `translated/` (đúng tập file, không file thừa/symlink, PNG decode được & đúng kích thước), và `render_overrides.json` (tái tính mask `TR-07` khớp SHA-256). Dưới lock cũng đối chiếu lại `input_fingerprint` so với bản đã duyệt ở batch gate.
+- **Fail-closed Pre-Upload Gate toàn batch:** trước khi lock, pack hoặc gọi mạng cho bất kỳ chapter nào, mọi chapter được chọn phải qua đủ lớp kiểm tra: `series.json` (+ cover và metadata đưa vào `input_fingerprint`), `chapter.json` + ảnh nguồn SHA-256, `input_snapshot.json` (`COMPLETED`, đối chiếu `logical_job_key`/`provider`, hỗ trợ `reuse-vision` khi `vision_reuse.json` khớp SHA-256 + `metadata.reused_vision`, và chặn `selected_pages` không đầy đủ), `vision_meta.json` (nếu có), `regions.json` (đối chiếu 1-to-1 `source_filename`/`source_sha256`/kích thước/`page_index` `0..N-1` với `chapter.json`) + `clean/` + `masks/`, `handoff/state.json` (`total_chunks` int đúng, đủ `request_file` & `response_file`, `SUBMITTED` đủ chunk + active revision), `test_report.json` (`cpu_resume`, không phải `mock`, đủ số trang, hai cờ integrity `true`, `errors: []`, khớp `handoff_revision_sha256`), `translated/` (đúng tập file, không file thừa/symlink, PNG decode được & đúng kích thước), và `render_overrides.json` (tái tính mask `TR-07` khớp SHA-256). Dưới lock cũng đối chiếu lại `input_fingerprint` so với bản đã duyệt ở batch gate.
 - **Chính sách `NEEDS_REVIEW`:** các chapter có `needs_review: true`, `empty_ocr_regions > 0`, hoặc `batchctl_*/checkpoint*.json` (`ordered_chapters` + `output_ns` cấp root theo `kannimy-batch-checkpoint/1.0`, hoặc `chapters` cũ) ghi `NEEDS_REVIEW` (bảo thủ cả khi thiếu namespace/provenance; digest sai định dạng hoặc dư newline cuối chuỗi — kiểm tra bằng `\A[0-9a-fA-F]{64}\Z` + `fullmatch()` — JSON lỗi hoặc namespace mâu thuẫn luôn fail-closed) bị chặn mặc định. Chỉ cờ `--allow-needs-review` (khi user duyệt) mới vượt qua cảnh báo QA — **không bao giờ vượt qua lỗi integrity**.
 - **Ledger & Staging cô lập theo đích:**
   ```text
@@ -36,19 +36,19 @@ Package độc lập **`kannimy-uploader`** (`GPL-3.0-only`, **zero import** `ka
 
 ## 3. Lệnh CLI & Exit Codes
 
-Hỗ trợ `6` lệnh CLI (`7` tên gồm alias `libraries`, gọi qua `kannimy-uploader` khi cài bằng `uv tool` hoặc `python -m kannimy_uploader`): `providers`, `auth-status`, `targets` *(alias `libraries`)*, `status`, `upload`, `resume`.
+Hỗ trợ `6` lệnh CLI (`7` tên gồm alias `libraries`, gọi qua `kannimy-uploader` khi cài bằng `uv tool` hoặc `python -m kannimy_uploader.cli`): `providers`, `auth-status`, `targets` *(alias `libraries`)*, `status`, `upload`, `resume`.
 
 ```powershell
 $prev = $env:PYTHONPATH
 $env:PYTHONPATH = (Resolve-Path ".\tools\kannimy-uploader\src").Path
 try {
-  python -m kannimy_uploader providers --json
-  python -m kannimy_uploader auth-status --profile default --server https://<server> --json
-  python -m kannimy_uploader targets --profile default --server https://<server> --json
-  python -m kannimy_uploader status "<series_dir>" --chapter chapter_01 --output-ns modal_v1 --json
-  python -m kannimy_uploader upload "<series_dir>" --chapters chapter_12 chapter_12_5 --output-ns modal_v1 --target <library_id> --dry-run --json
-  python -m kannimy_uploader upload "<series_dir>" --chapter chapter_01 --output-ns modal_v1 --target <library_id> --json
-  python -m kannimy_uploader resume "<series_dir>" --chapter chapter_01 --output-ns modal_v1 --target <library_id> --json
+  python -m kannimy_uploader.cli providers --json
+  python -m kannimy_uploader.cli auth-status --profile default --server https://<server> --json
+  python -m kannimy_uploader.cli targets --profile default --server https://<server> --json
+  python -m kannimy_uploader.cli status "<series_dir>" --chapter chapter_01 --output-ns modal_v1 --json
+  python -m kannimy_uploader.cli upload "<series_dir>" --chapters chapter_12 chapter_12_5 --output-ns modal_v1 --target <library_id> --dry-run --json
+  python -m kannimy_uploader.cli upload "<series_dir>" --chapter chapter_01 --output-ns modal_v1 --target <library_id> --json
+  python -m kannimy_uploader.cli resume "<series_dir>" --chapter chapter_01 --output-ns modal_v1 --target <library_id> --json
 } finally {
   $env:PYTHONPATH = $prev
 }

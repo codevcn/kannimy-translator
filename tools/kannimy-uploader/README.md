@@ -19,8 +19,8 @@ uv tool install --editable .\tools\kannimy-uploader --python 3.12
 $prevPyPath = $env:PYTHONPATH
 $env:PYTHONPATH = (Resolve-Path ".\tools\kannimy-uploader\src").Path
 try {
-  python -m kannimy_uploader providers --json
-  python -m kannimy_uploader upload "<series_dir>" --chapters chapter_12_5 chapter_13 --output-ns modal_v1 --target <library_id> --dry-run --json
+  python -m kannimy_uploader.cli providers --json
+  python -m kannimy_uploader.cli upload "<series_dir>" --chapters chapter_12_5 chapter_13 --output-ns modal_v1 --target <library_id> --dry-run --json
 } finally {
   $env:PYTHONPATH = $prevPyPath
 }
