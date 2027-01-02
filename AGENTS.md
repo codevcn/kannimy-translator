@@ -47,12 +47,8 @@ python -m pytest tools/kannimy-uploader/tests -v
 
 ## 4. Quy tắc đồng bộ tài liệu (proportional)
 
-- Đổi hành vi sống của feature → cập nhật `docs/features/<slug>.md` tương ứng.
-- Thêm/bỏ dịch vụ ngoài, đổi endpoint, auth flow, biến env, chi phí/quota hoặc ranh giới dữ liệu gửi ra ngoài → cập nhật `docs/specs/external-services.md`.
-- Đổi quyết định kiến trúc lớn → thêm ADR mới tại `docs/decisions/NNNN-<slug>.md` (không xóa ADR cũ; đánh dấu `Superseded by ADR-XXXX` nếu thay thế).
-- Phát sinh hoặc đóng backlog → cập nhật `docs/roadmap.md`.
-- Báo cáo PoC/bản vá cũ → đưa vào `docs/archive/` kèm archive banner.
-- Tài liệu tổng quan & mục lục: [README.md](./README.md), [docs/README.md](./docs/README.md).
+Phân loại thay đổi (`No-Doc` / `Fix` / `Update` / `Scale`), tra bảng ánh xạ *loại thay đổi → file SSOT* và quy tắc chống phình/bất biến ADR/archive tại [docs/guides/documentation-map.md](./docs/guides/documentation-map.md).
+Tài liệu tổng quan & mục lục sống/lưu trữ: [README.md](./README.md), [docs/README.md](./docs/README.md).
 
 ## 5. Giới hạn kiểm chứng đã biết
 

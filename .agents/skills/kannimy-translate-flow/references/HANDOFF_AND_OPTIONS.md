@@ -11,8 +11,9 @@
 | `submit <series_dir>` | `--chapter <name>`, `--response <path>` | `--output-ns <ns>`, `--agent antigravity_handoff`, `--request-id <id>`, `--replace` (requires `--request-id`) |
 | `resume <series_dir>` | `--chapter <name>` | `--output-ns <ns>`, `--font <font_id>`, `--compare`, `--min-font-size <int>`, `--render-overrides <path>` |
 | `reuse-vision <series_dir>` | `--chapter <name>`, `--from-ns <src>`, `--output-ns <dst>` | *(CPU-only copy of verified completed vision artifact into a fresh namespace)* |
-| `continuity-export <series_dir>` | `--chapter <name>`, `--out <path>` | `--output-ns <ns>`, `--summary <text>` \| `--summary-file <path>` (mutually exclusive), `--glossary-file <path>` |
+| `continuity-export <series_dir>` | `--chapter <name>`, `--out <path>` *(in `<ns>`)* | `--output-ns <ns>`, `--summary <text>` \| `--summary-file <path>` (mutually exclusive), `--glossary-file <path>` |
 | `kaggle-collect <series_dir>` | `--chapter <name>` | `--output-ns <ns>` (default `kaggle`), `--job-id <id>`, `--kernel-ref <owner/slug>`, `--two-pass`, `--pages 001.png,002.png`, `--detector default\|ctd`, `--reading-layout standard\|four_koma\|auto`, `--text-threshold <float>`, `--box-threshold <float>`, `--mark-failed` |
+| `fonts <subcommand>` | `list` \| `verify <font_path>` \| `add <font_path>` \| `use <font_id>` \| `reset` \| `remove <font_id>` | `add`: `--id <font_id>`, `--family <name>`, `--weight regular\|bold`, `--no-set-default` *(never reads `.env`)* |
 
 ## Output Layout (`<series_dir>/output/<chapter>/[output-ns/]`)
 
@@ -23,6 +24,7 @@ output/<chapter>/<ns>/
 ├── vision_reuse.json              # optional: provenance written by reuse-vision (incremental_gpu_cost_usd: 0.0)
 ├── regions.json                   # detected/OCR/inpaint metadata + artifact_sha256
 ├── clean/                         # cleaned PNG pages (verified SHA-256 on resume)
+├── masks/                         # optional: saved inpaint masks (SHA-256 checked on reuse-vision)
 ├── render_overrides.json          # optional: committed kannimy-render-overrides/1.0 for --render-overrides
 ├── handoff/
 │   ├── state.json                 # chunk status, commit pointers, pronoun_state, semantic_continuations
@@ -74,7 +76,7 @@ Common `strict_validator.py` errors:
 
 - **`configs/modal.toml`:** Modal L4 (`app_name = "kannimy-vision"`, `volume_name = "kannimy-models"`), `lama = "bf16"`, `max_batch_pages = 24`, `max_batch_bytes = 41943040` (40 MiB), `allow_auto_fallback = false`, `[billing].gpu_rate_usd_per_s = 0.000206` (GPU-only estimate; CPU/memory billed separately).
 - **`configs/kaggle.toml`:** Kaggle T4 (`NvidiaTeslaT4`, `gpu_count = 1`), `lama = "fp32"` (mandatory — T4 lacks native BF16), `queue_timeout_s = 600`, `run_timeout_s = 1800`.
-- **`configs/default.toml`:** `target_language = "VIN"`, `supported_source_languages = ["JPN", "CHS", "CHT", "ENG", "KOR"]`, `detector = "default"`, `text_threshold = 0.50`, `box_threshold = 0.70`, built-in fallback `default_font_id = "be_vietnam_pro"` (runtime `FontRegistry` resolves env override → active custom user font from `kannimy fonts` → `be_vietnam_pro`), `min_font_size = 10`, `overflow_policy = "error"`.
+- **`configs/default.toml`:** `target_language = "VIN"`, `supported_source_languages = ["JPN", "CHS", "CHT", "ENG", "KOR"]`, `detector = "default"`, `text_threshold = 0.50`, `box_threshold = 0.70`, built-in fallback `default_font_id = "be_vietnam_pro"` (runtime `FontRegistry` resolves shell env `KANNIMY_DEFAULT_FONT` / `--font` → active custom user font from `kannimy fonts` → `be_vietnam_pro`; `KANNIMY_DEFAULT_FONT` is ignored from `.env`), `min_font_size = 10`, `overflow_policy = "error"`.
 
 ## Troubleshooting
 
@@ -87,3 +89,4 @@ Common `strict_validator.py` errors:
 - **`input_snapshot.json` mismatch / not `COMPLETED`:** `chapters/<chapter>/` changed after `vision`, or the prior vision job failed. Never hand-edit `input_snapshot.json`; investigate and re-run `vision` into a fresh namespace with approval.
 - **Overflow error at `min_font_size = 10`:** Tighten Vietnamese phrasing via `submit --replace` first. Only lower `--min-font-size` if the user explicitly approves.
 - **`empty_ocr_regions` / `needs_review` / `skipped_page_number`:** Regions with `ocr_empty` or `inpaint_method == "skipped_page_number"` are excluded from handoff chunks automatically. Report remaining `empty_ocr_regions` and any `needs_review` lines honestly.
+- **Older clean artifacts / single-line font check:** To pick up `uniform_white_around_mask` white-fill handling, create a fresh Vision artifact and re-render. To inspect recovered single-line bubble font sizes, check `metadata.expanded_regions` in `test_report.json`.

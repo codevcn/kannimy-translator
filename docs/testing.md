@@ -63,6 +63,6 @@ try {
 
 ## 4. Lưu ý thực tế khi bảo trì
 
-- **Đặt tên theo tính năng:** file test mới đặt theo domain/chức năng (`test_<feature>.py`), không đặt theo mã milestone hay vòng review (`test_m*_`, `test_round*_`). Giữ mỗi file test gọn (~300–700 dòng); tách helper dùng chung vào `*_helpers.py` hoặc `tests/factories.py`.
+- **Đặt tên theo tính năng:** file test mới đặt theo domain/chức năng (`test_<feature>.py`), không đặt theo mã milestone hay vòng review (`test_m*_`, `test_round*_`, `test_r*_`). *(Ngoại lệ lịch sử đang giữ: `tools/kannimy-uploader/tests/unit/test_r1..r4_review_regressions.py`.)* Giữ mỗi file test gọn (~300–700 dòng); tách helper dùng chung vào `*_helpers.py` hoặc `tests/factories.py`.
 - **Kiểm tra `VG-15` sau `pip wheel`:** `test_packaging_wheel.py` chạy `pip wheel tools/kannimy-crawler`, có thể làm setuptools làm mới file cache đã gitignore `tools/kannimy-crawler/src/kannimy_crawler.egg-info/SOURCES.txt` — đây không phải thay đổi mã nguồn sản xuất.
 - **Test live GPU:** với `Kaggle`, `test_tc03_kaggle_live_gpu_roundtrip_with_tight_timeout` ghi cấu hình tạm `queue_timeout_s = 240`, `run_timeout_s = 600` (không sửa `configs/kaggle.toml`) để tránh treo chờ hàng đợi GPU.

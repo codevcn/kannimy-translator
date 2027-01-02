@@ -93,7 +93,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_res.add_argument("series_dir")
     p_res.add_argument("--chapter", required=True)
     p_res.add_argument("--output-ns", default=None)
-    p_res.add_argument("--font", default=None, help="Font ID from assets/fonts/registry.json.")
+    p_res.add_argument("--font", default=None, help="Font ID from `kannimy fonts list`.")
     p_res.add_argument("--compare", action="store_true", help="Also emit 3-column Original|Clean|Translated images.")
     p_res.add_argument("--min-font-size", type=int, default=None, help="Override [rendering].min_font_size from configs/default.toml.")
     p_res.add_argument("--render-overrides", default=None, help="Optional kannimy-render-overrides/1.0 JSON for explicit source preservation.")

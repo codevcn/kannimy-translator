@@ -133,7 +133,7 @@ kannimy-translator/
 │   └── vi_pack/             # Quy tắc & tri thức dịch tiếng Việt
 ├── configs/                 # default.toml, modal.toml, kaggle.toml, models.lock.json
 ├── requirements/            # local.lock.txt, modal.lock.txt, kaggle.lock.txt
-├── tests/                   # Unit tests cho engine dịch
+├── tests/                   # Kiểm thử engine dịch (unit, contract, integration)
 ├── docs/                    # Mục lục tài liệu sống, ADRs, roadmap và archive
 └── .agents/skills/          # Project skills cho AI Agent
 ```
@@ -170,6 +170,6 @@ try { python -m pytest tools/kannimy-uploader/tests -v } finally { $env:PYTHONPA
 ## Tài liệu & Giấy phép
 
 - **Mục lục tài liệu:** [docs/README.md](./docs/README.md) · **Quy tắc AI Agent:** [AGENTS.md](./AGENTS.md) · **Roadmap:** [docs/roadmap.md](./docs/roadmap.md)
-- **Đặc tả sống:** [translation-pipeline.md](./docs/features/translation-pipeline.md) · [crawler.md](./docs/features/crawler.md) · [upload-flow.md](./docs/features/upload-flow.md) · [external-services.md](./docs/specs/external-services.md) · **ADRs:** [docs/decisions/README.md](./docs/decisions/README.md)
+- **Đặc tả sống:** [translation-pipeline.md](./docs/features/translation-pipeline.md) · [crawler.md](./docs/features/crawler.md) · [upload-flow.md](./docs/features/upload-flow.md) · [external-services.md](./docs/specs/external-services.md) · [lore-txt-format.md](./docs/specs/lore-txt-format.md) · **ADRs:** [docs/decisions/README.md](./docs/decisions/README.md)
 - **Giấy phép dự án:** `GPL-3.0-only` (toàn văn FSF `GPL-3.0` tại [LICENSE](./LICENSE), khớp [pyproject.toml](./pyproject.toml), [tools/kannimy-crawler/pyproject.toml](./tools/kannimy-crawler/pyproject.toml) và [tools/kannimy-uploader/pyproject.toml](./tools/kannimy-uploader/pyproject.toml)).
 - **Nguồn gốc & giấy phép thành phần thứ ba:** xem [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) (font `Be Vietnam Pro` là `SIL OFL 1.1`; các binary ngoài `manga-downloader` (`AGPL-3.0`) và `comiread-cli` không được bundle trong repo).

@@ -51,11 +51,11 @@ Chỉ mở đúng thư mục/module tương ứng với tác vụ của bạn:
 | :--- | :--- |
 | `cli.py`, `pipeline.py`, `config.py`, `resources.py`, `workspace.py` | Điểm vào `10` lệnh CLI (`_ensure_utf8_stdio()` tránh lỗi `cp1252` trên Windows); điều phối từng stage; đọc TOML/`.env` (`load_kannimy_env()` bỏ qua `KANNIMY_DEFAULT_FONT` từ `.env`, allowlist `build_provider_env()`, `redact_secrets()`); load static resource qua `importlib.resources` (fallback repo root); guard đường dẫn/reparse/ghi nguyên tử. |
 | `contracts.py` *(protected)* | Schema Pydantic v2 cốt lõi (`SeriesMeta`, `ChapterMeta`, `RegionRecord`, `RegionsArtifact`, `TranslationRequest/Response`, `TestReport`). |
-| `vision/` (`detection`, `ocr`, `flat_background`, `inpainting`, `precision`, `reading_layout`, `regions` *(protected)*, `pipeline_worker`, `upstream_bridge`) | Cầu nối tới `upstream/manga-image-translator`; gộp Detect + OCR + OpenCV flat bg / `lama_large_512px` trong 1 lượt (`one_pass` mặc định, có `two_pass`); kẹp biên `bbox_xyxy`/`polygons` về `[0, W]×[0, H]`; `translator = Translator.none` (không gọi LLM trong worker). |
+| `vision/` (`detection`, `ocr`, `flat_background`, `inpainting`, `precision`, `reading_layout`, `regions` *(protected)*, `pipeline_worker`, `upstream_bridge`) | Cầu nối tới `upstream/manga-image-translator`; gộp Detect + OCR + OpenCV flat bg (có xác nhận nền trắng quanh mask) / `lama_large_512px` trong 1 lượt (`one_pass` mặc định, có `two_pass`); kẹp biên `bbox_xyxy`/`polygons` về `[0, W]×[0, H]`; `translator = Translator.none` (không gọi LLM trong worker). |
 | `providers/gpu/` (`base`, `registry` *(cả 2 protected)*, `modal_provider`, `kaggle_provider`, `mock_provider`) | Quản lý job GPU, ledger `_jobs_ledger.json`, chặn ghi đè namespace đã hoàn tất/đang chạy, không auto-fallback; Kaggle parse chặt `KernelWorkerStatus.*` + timeout 2 pha + `kaggle-collect`. |
 | `local_agent/` (`base`, `registry`, `chunking`, `characters`, `glossary`, `vi_pack`, `knowledge/`, `strict_validator` *(protected)*, `continuity`, `contract`) | Chia chunk theo ranh giới hội thoại, khóa xưng hô xuyên chunk, truy xuất tri thức `VI-*`, kiểm tra 1-to-1 nghiêm ngặt theo `region_id`, xuất/đọc continuity nhiều chapter (`kannimy-series-continuity/1.0`). |
 | `local_agent/adapters/` (`antigravity_handoff`) | Adapter dịch file-handoff thủ công/agent (`prepare` → dịch JSON → `submit` → `resume`). |
-| `rendering/` (`font_registry`, `user_fonts`, `layout`, `overrides`, `renderer`) | Registry font (`be_vietnam_pro` được bảo vệ + kho user ngoài repo), kiểm định tĩnh `.ttf`/`.otf` & SHA-256 bắt buộc, mượn 7 dấu câu hiếm (`… — – “ ” ‘ ’`) cùng `font_size` căn baseline + vẽ 2 pass stroke→fill, layout NFC không gạch nối, `OBB`/dọc `90°`/`safe_rect`/`compact`/mở rộng trắng bảo thủ, opt-in `preserve_source`. |
+| `rendering/` (`font_registry`, `user_fonts`, `layout`, `overrides`, `renderer`) | Registry font (`be_vietnam_pro` được bảo vệ + kho user ngoài repo), kiểm định tĩnh `.ttf`/`.otf` & SHA-256 bắt buộc, mượn 7 dấu câu hiếm (`… — – “ ” ‘ ’`) cùng `font_size` căn baseline + vẽ 2 pass stroke→fill, layout NFC không gạch nối, `OBB`/dọc `90°`/`safe_rect`/`compact`/mở rộng trắng bảo thủ & khôi phục cỡ chữ thoại 1 dòng, opt-in `preserve_source`. |
 | `reporting/compare.py` | Ghép ảnh đối chiếu 3 cột (`Original | Clean | Translated`). |
 
 ### 3.2. Crawler độc lập (`tools/kannimy-crawler/src/kannimy_crawler/`)
@@ -172,6 +172,7 @@ Chỉ mở đúng thư mục/module tương ứng với tác vụ của bạn:
 | Hướng dẫn kiểm thử, marker & factory | [docs/testing.md](./docs/testing.md) |
 | Tổng quan người dùng & cài đặt | [README.md](./README.md) |
 | Mục lục tài liệu sống vs lưu trữ | [docs/README.md](./docs/README.md) |
+| Bản đồ định tuyến bảo trì & chống phình tài liệu | [docs/guides/documentation-map.md](./docs/guides/documentation-map.md) |
 | Chi tiết pipeline dịch, GPU, CLI, font & test gần nhất | [docs/features/translation-pipeline.md](./docs/features/translation-pipeline.md) |
 | Chi tiết crawler đa nguồn, SSRF, exit codes | [docs/features/crawler.md](./docs/features/crawler.md) |
 | Chi tiết uploader độc lập, Pre-Upload Gate & `comiread-cli` | [docs/features/upload-flow.md](./docs/features/upload-flow.md) |
