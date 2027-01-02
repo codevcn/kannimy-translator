@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
-from kannimy.contracts import PageVisionResult, RegionRecord, RegionsArtifact
+from kannimy.contracts import PageVisionResult, RegionRecord, RegionsArtifact, TranslationResponseItem
 from kannimy.local_agent.continuity import (
     ContinuityError,
     validate_completed_report,
@@ -29,6 +29,7 @@ from kannimy.pipeline import (
 from kannimy.rendering.font_registry import FontRegistry
 from kannimy.rendering.layout import LayoutOverflowError
 from kannimy.rendering.overrides import apply_source_preservations, load_render_overrides
+from kannimy.rendering import renderer
 from kannimy.rendering.renderer import RenderConfig, render_page_regions
 from kannimy.workspace import compute_sha256
 
@@ -77,6 +78,60 @@ def _make_series_chapter(tmp_path: Path, *, slug: str = "tr07-s", ch_id: str = "
         lore_text="Lore stays immutable.",
         draw_fn=lambda im: ImageDraw.Draw(im).rectangle([20, 20, 80, 60], fill=(20, 20, 20)),
     ).series_dir
+
+
+@pytest.mark.parametrize("case", ["I", "⌶", "ellipsis", "border", "other_speaker", "overflow"])
+def test_split_english_pronoun_join_stays_inside_the_original_balloon(case, monkeypatch):
+    fonts = FontRegistry()
+    config = RenderConfig(font_id="be_vietnam_pro", min_font_size=10)
+    clean = Image.new("RGB", (280, 180), "white")
+    source = clean.copy()
+    prefix = _make_region(
+        "p001-r001", (90, 36, 111, 58), text="⌶" if case == "⌶" else "I", direction="v"
+    )
+    body = _make_region("p001-r002", (65, 60, 135, 110), text="JUST REMEMBERED.")
+    other = _make_region("p001-r003", (165, 60, 245, 110), text="REALLY?")
+    body = body.model_copy(update={"reading_order": 2 if case == "⌶" else 1})
+    other = other.model_copy(update={"reading_order": 1 if case == "⌶" else 2})
+    regions = [prefix, body, other]
+    items = {
+        prefix.region_id: TranslationResponseItem(
+            region_id=prefix.region_id, translation="…" if case == "ellipsis" else "Tôi", speaker="ran"
+        ),
+        body.region_id: TranslationResponseItem(
+            region_id=body.region_id, translation="vừa nhớ ra.",
+            speaker="terumi" if case == "other_speaker" else "ran",
+            continues_from=prefix.region_id if case == "⌶" else None,
+        ),
+        other.region_id: TranslationResponseItem(region_id=other.region_id, translation="Thật à?", speaker="terumi"),
+    }
+    if case == "border":
+        ImageDraw.Draw(source).line((65, 59, 134, 59), fill="black")
+    translations = {rid: item.translation for rid, item in items.items()}
+    baseline, _ = render_page_regions(clean, regions, translations, fonts, config=config, source_image=source)
+    if case == "overflow":
+        def fail_combined_layout(*args, **kwargs):
+            assert kwargs["_fixed_boxes"] == {body.region_id}
+            raise LayoutOverflowError("No fit for the combined line")
+
+        monkeypatch.setattr(renderer, "render_page_regions", fail_combined_layout)
+
+    meta: dict = {}
+    output, count = render_page_regions(
+        clean, regions, translations, fonts, config=config, source_image=source,
+        render_meta_out=meta, english_translation_items=items,
+    )
+    assert count == meta["rendered_region_count"] == 3
+    diff = np.any(np.asarray(output) != np.asarray(baseline), axis=2)
+    if case in {"I", "⌶"}:
+        assert meta["joined_pronoun_regions"] == [
+            {"prefix_region_id": prefix.region_id, "body_region_id": body.region_id}
+        ]
+        assert diff[36:110, 65:135].any()
+        diff[36:110, 65:135] = False
+    else:
+        assert "joined_pronoun_regions" not in meta
+    assert not diff.any()
 
 
 def test_c1_compact_ink_aware_fits_tight_vietnamese_and_still_rejects_impossible():

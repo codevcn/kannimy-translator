@@ -16,6 +16,7 @@ from ...contracts import (
     TranslationRequest,
     TranslationRequestItem,
     TranslationResponse,
+    TranslationResponseItem,
 )
 from ...workspace import atomic_write_json, atomic_write_text, resolve_output_path
 from ..base import AdapterCapabilities, LocalAgentAdapter
@@ -557,6 +558,17 @@ class AntigravityHandoffAdapter(LocalAgentAdapter):
         *,
         output_ns: str | None = None,
     ) -> dict[str, str]:
+        items = self.load_merged_translation_items(series_dir, chapter_id, artifact, output_ns=output_ns)
+        return {rid: item.translation for rid, item in items.items()}
+
+    def load_merged_translation_items(
+        self,
+        series_dir: Path,
+        chapter_id: str,
+        artifact: RegionsArtifact,
+        *,
+        output_ns: str | None = None,
+    ) -> dict[str, TranslationResponseItem]:
         """
         Merge all submitted chunk responses, RE-VALIDATING every single response against its
         original request file (missing/unknown/duplicate ID, request_id, artifact_sha256).
@@ -567,7 +579,7 @@ class AntigravityHandoffAdapter(LocalAgentAdapter):
                 "Handoff state artifact_sha256 does not match current regions.json — stale handoff blocked."
             )
 
-        merged: dict[str, str] = {}
+        merged: dict[str, TranslationResponseItem] = {}
         for entry in state["chunks"]:
             if entry["status"] != "SUBMITTED" or not entry.get("response_file"):
                 raise ValueError(f"Chunk '{entry['request_id']}' is still {entry['status']}; cannot resume render.")
@@ -582,7 +594,7 @@ class AntigravityHandoffAdapter(LocalAgentAdapter):
             for rid, item in validated.by_region_id().items():
                 if rid in merged:
                     raise ValueError(f"Duplicate region_id '{rid}' across chunks.")
-                merged[rid] = item.translation
+                merged[rid] = item
 
         expected = {
             r.region_id for r in artifact.regions

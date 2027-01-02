@@ -1000,9 +1000,10 @@ def run_resume_stage(
         )
 
     handoff = AntigravityHandoffAdapter()
-    translations_by_id = handoff.load_merged_translations(
+    translation_items = handoff.load_merged_translation_items(
         loaded.series_dir, loaded.chapter_id, artifact, output_ns=output_ns
     )
+    translations_by_id = {rid: item.translation for rid, item in translation_items.items()}
     eff_order_path, sem_continuations = handoff.write_effective_reading_order(
         loaded.series_dir, loaded.chapter_id, artifact, output_ns=output_ns
     )
@@ -1027,6 +1028,7 @@ def run_resume_stage(
         "compact_fallback_regions": [],
         "expanded_regions": [],
         "font_borrowed_chars": [],
+        "joined_pronoun_regions": [],
     }
     for page in artifact.pages:
         if not page.clean_filename:
@@ -1045,6 +1047,7 @@ def run_resume_stage(
                 preserved_overrides=preserved_overrides,
                 source_page_sha256=src_page_sha,
                 render_meta_out=render_meta,
+                english_translation_items=translation_items if artifact.source_language == "ENG" else None,
             )
         buf = io.BytesIO()
         rendered_im.save(buf, format="PNG")
@@ -1136,6 +1139,7 @@ def run_resume_stage(
             "preserved_source_regions": render_meta["preserved_source_regions"],
             "compact_fallback_regions": render_meta["compact_fallback_regions"],
             "expanded_regions": render_meta["expanded_regions"],
+            "joined_pronoun_regions": render_meta["joined_pronoun_regions"],
             "reused_vision": reused_vision_meta,
             "gpu_page_time_s": gpu_page_time_s,
             "provider_wall_time_s": vision_meta.get("provider_wall_time_s"),

@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from ..config import load_default_render_min_font_size
-from ..contracts import RegionRecord
+from ..contracts import RegionRecord, TranslationResponseItem
 from .font_registry import FontRegistry
 from .layout import (
     FittedLayout,
@@ -720,6 +720,91 @@ def _composite_rgba(canvas: Image.Image, layer: Image.Image, px: int, py: int) -
     canvas.paste(merged, (ix1, iy1))
 
 
+def _join_english_pronouns(
+    clean_image: Image.Image,
+    source_image: Image.Image,
+    regions: list[RegionRecord],
+    translations: dict[str, str],
+    items: dict[str, TranslationResponseItem],
+    preserved_overrides: dict[str, RenderOverrideEntry],
+    angle_threshold: float,
+) -> tuple[list[RegionRecord], dict[str, str], dict[str, str]]:
+    """Join split English subjects for layout only, after validating both boxes."""
+    ordered = sorted(regions, key=lambda region: region.reading_order)
+    width, height = clean_image.size
+    joined: dict[str, RegionRecord] = {}
+    absorbed: dict[str, str] = {}
+    combined = translations.copy()
+    for index, prefix in enumerate(ordered):
+        prefix_id = prefix.region_id
+        prefix_item = items.get(prefix_id)
+        pronoun = translations.get(prefix_id, "").strip()
+        if (
+            prefix.source_text.strip() not in {"I", "⌶"}
+            or pronoun.casefold() != "tôi"
+            or prefix_item is None
+            or not prefix_item.speaker
+            or prefix_item.continues_from
+            or prefix_id in preserved_overrides
+        ):
+            continue
+
+        linked = [
+            region for region in ordered
+            if (item := items.get(region.region_id)) is not None and item.continues_from == prefix_id
+        ]
+        if len(linked) > 1 or (not linked and index + 1 == len(ordered)):
+            continue
+        body = linked[0] if linked else ordered[index + 1]
+        body_id = body.region_id
+        body_item = items.get(body_id)
+        text = translations.get(body_id, "").strip()
+        if (
+            body.page_id != prefix.page_id
+            or body_id in preserved_overrides
+            or body_id in joined
+            or body_item is None
+            or body_item.speaker != prefix_item.speaker
+            or body_item.continues_from not in (None, prefix_id)
+            or not text
+            or not text[0].islower()
+            or text.split(maxsplit=1)[0].rstrip(".,!?…:;").casefold() == "tôi"
+            or body.direction != "h"
+            or abs(_normalize_angle_deg(prefix.angle)) >= angle_threshold
+            or abs(_normalize_angle_deg(body.angle)) >= angle_threshold
+        ):
+            continue
+
+        x1, y1, x2, y2 = prefix.bbox_xyxy
+        bx1, by1, bx2, by2 = body.bbox_xyxy
+        if not (0 <= bx1 <= x1 < x2 <= bx2 <= width and 0 <= y1 < y2 < by1 < by2 <= height):
+            continue
+        if 2 * (by1 - y2) > y2 - y1 or 3 * (x2 - x1) > bx2 - bx1:
+            continue
+        if abs((bx1 + bx2) - (x1 + x2)) > x2 - x1:
+            continue
+        rect = (bx1, y1, bx2, by2)
+        if any(
+            _bboxes_overlap(rect, other.bbox_xyxy)
+            for other in regions
+            if other.region_id not in (prefix_id, body_id)
+        ) or any(_bboxes_overlap(rect, other.bbox_xyxy) for other in joined.values()):
+            continue
+
+        # A dark line between the OCR boxes can be the rim separating two balloons.
+        gap = (bx1, y2, bx2, by1)
+        if any(image.crop(gap).convert("L").getextrema()[0] < 245 for image in (source_image, clean_image)):
+            continue
+        if np.mean(np.asarray(clean_image.crop(rect).convert("L")) >= 235) < 0.99:
+            continue
+
+        joined[body_id] = body.model_copy(update={"bbox_xyxy": rect, "polygons": prefix.polygons + body.polygons})
+        absorbed[prefix_id] = body_id
+        combined[body_id] = f"{pronoun} {text}"
+
+    return [joined.get(r.region_id, r) for r in regions if r.region_id not in absorbed], combined, absorbed
+
+
 def render_page_regions(
     clean_image: Image.Image,
     regions: list[RegionRecord],
@@ -731,6 +816,8 @@ def render_page_regions(
     preserved_overrides: dict[str, RenderOverrideEntry] | None = None,
     source_page_sha256: str = "",
     render_meta_out: dict[str, Any] | None = None,
+    english_translation_items: dict[str, TranslationResponseItem] | None = None,
+    _fixed_boxes: frozenset[str] = frozenset(),
 ) -> tuple[Image.Image, int]:
     """
     Render Vietnamese translations onto a clean comic page using strict region_id lookup.
@@ -743,6 +830,36 @@ def render_page_regions(
     - Verifies actual post-rotation alpha-pixel bounds and collisions; raises LayoutOverflowError on unsolvable layouts.
     """
     cfg = config or RenderConfig()
+    if (
+        english_translation_items
+        and cfg.overflow_policy == "error"
+        and source_image is not None
+        and source_image.size == clean_image.size
+    ):
+        joined_regions, joined_translations, pairs = _join_english_pronouns(
+            clean_image, source_image, regions, translations_by_id,
+            english_translation_items, preserved_overrides or {}, cfg.obb_angle_threshold_deg,
+        )
+        if pairs:
+            try:
+                image, count = render_page_regions(
+                    clean_image, joined_regions, joined_translations, font_registry,
+                    config=cfg, source_image=source_image, preserved_overrides=preserved_overrides,
+                    source_page_sha256=source_page_sha256, render_meta_out=render_meta_out,
+                    _fixed_boxes=frozenset(pairs.values()),
+                )
+            except LayoutOverflowError:
+                # Retry with the original layout when a joined sentence cannot fit.
+                pass
+            else:
+                if render_meta_out is not None:
+                    render_meta_out["rendered_region_count"] += len(pairs)
+                    render_meta_out.setdefault("joined_pronoun_regions", []).extend(
+                        {"prefix_region_id": prefix_id, "body_region_id": body_id}
+                        for prefix_id, body_id in pairs.items()
+                    )
+                return image, count + len(pairs)
+
     min_font_size = _resolve_min_font_size(cfg.min_font_size)
     canvas = clean_image.convert("RGB").copy()
     clean_arr = np.asarray(canvas, dtype=np.uint8).copy()
@@ -1106,7 +1223,7 @@ def render_page_regions(
                 if cres is not None:
                     layer_to_paste, px, py, ink_mask = cres
                     compact_fallback_regions.append(region.region_id)
-                elif src_arr is not None and region.direction != "v":
+                elif src_arr is not None and region.direction != "v" and region.region_id not in _fixed_boxes:
                     # TR-07 A2: Safe white-space expansion verified on BOTH source and clean images.
                     other_mask = _expansion_exclusion_mask(
                         region.region_id, regions, polys_by_id, img_h, img_w,
@@ -1162,6 +1279,7 @@ def render_page_regions(
                     and region.direction == "h"
                     and len(self_polys) == 1
                     and not has_overlap[region.region_id]
+                    and region.region_id not in _fixed_boxes
                     and cfg.alignment == "center"
                     and cfg.overflow_policy == "error"
                     and len(layout.lines) == 1
